@@ -6,7 +6,6 @@
 package com.liferay.exportimport.internal.controller;
 
 import com.liferay.asset.link.model.adapter.StagedAssetLink;
-import com.liferay.expando.kernel.exception.NoSuchTableException;
 import com.liferay.expando.kernel.model.ExpandoColumn;
 import com.liferay.expando.kernel.model.ExpandoTable;
 import com.liferay.expando.kernel.service.ExpandoColumnLocalService;
@@ -105,7 +104,6 @@ import com.liferay.portal.kernel.xml.DocumentException;
 import com.liferay.portal.kernel.xml.Element;
 import com.liferay.portal.kernel.xml.SAXReaderUtil;
 import com.liferay.portal.kernel.zip.ZipReader;
-import com.liferay.portal.kernel.zip.ZipReaderFactory;
 import com.liferay.portlet.PortletPreferencesImpl;
 
 import java.io.File;
@@ -243,7 +241,7 @@ public class PortletImportControllerImpl implements PortletImportController {
 
 			Layout layout = _layoutLocalService.getLayout(targetPlid);
 
-			try (ZipReader zipReader = _zipReaderFactory.getZipReader(file)) {
+			try (ZipReader zipReader = new ZipReader(file)) {
 				validateFile(
 					layout.getCompanyId(), targetGroupId, portletId, zipReader);
 
@@ -288,7 +286,7 @@ public class PortletImportControllerImpl implements PortletImportController {
 
 		PortletDataContext portletDataContext = null;
 
-		try (ZipReader zipReader = _zipReaderFactory.getZipReader(file)) {
+		try (ZipReader zipReader = new ZipReader(file)) {
 			portletDataContext = getPortletDataContext(
 				exportImportConfiguration, zipReader);
 
@@ -726,20 +724,11 @@ public class PortletImportControllerImpl implements PortletImportController {
 		for (Element expandoTableElement : expandoTableElements) {
 			String className = expandoTableElement.attributeValue("class-name");
 
-			ExpandoTable expandoTable = null;
-
-			try {
-				expandoTable = _expandoTableLocalService.getDefaultTable(
+			ExpandoTable expandoTable =
+				_expandoTableLocalService.fetchDefaultTable(
 					portletDataContext.getCompanyId(), className);
-			}
-			catch (NoSuchTableException noSuchTableException) {
 
-				// LPS-52675
-
-				if (_log.isDebugEnabled()) {
-					_log.debug(noSuchTableException);
-				}
-
+			if (expandoTable == null) {
 				expandoTable = _expandoTableLocalService.addDefaultTable(
 					portletDataContext.getCompanyId(), className);
 			}
@@ -849,7 +838,7 @@ public class PortletImportControllerImpl implements PortletImportController {
 
 			MissingReferences missingReferences = null;
 
-			try (ZipReader zipReader = _zipReaderFactory.getZipReader(file)) {
+			try (ZipReader zipReader = new ZipReader(file)) {
 				validateFile(
 					layout.getCompanyId(), targetGroupId, portletId, zipReader);
 
@@ -1611,8 +1600,5 @@ public class PortletImportControllerImpl implements PortletImportController {
 
 	@Reference
 	private UserLocalService _userLocalService;
-
-	@Reference
-	private ZipReaderFactory _zipReaderFactory;
 
 }

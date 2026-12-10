@@ -30,6 +30,7 @@ import com.liferay.layout.display.page.LayoutDisplayPageProviderRegistry;
 import com.liferay.layout.test.util.LayoutTestUtil;
 import com.liferay.osgi.service.tracker.collections.list.ServiceTrackerList;
 import com.liferay.osgi.service.tracker.collections.list.ServiceTrackerListFactory;
+import com.liferay.petra.reflect.ReflectionUtil;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.configuration.test.util.ConfigurationTestUtil;
@@ -136,7 +137,8 @@ public class JournalTransformerTest {
 		Class<?> journalTransformerClass = classLoader.loadClass(
 			"com.liferay.journal.internal.transformer.JournalTransformer");
 
-		_journalTransformer = journalTransformerClass.newInstance();
+		_journalTransformer = ReflectionUtil.newInstance(
+			journalTransformerClass);
 		_transformMethod = ReflectionTestUtil.getMethod(
 			journalTransformerClass, "transform", JournalArticle.class,
 			DDMTemplate.class, JournalHelper.class, String.class,
@@ -830,8 +832,6 @@ public class JournalTransformerTest {
 
 		List<LogEntry> logEntries = logCapture.getLogEntries();
 
-		Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
-
 		LogEntry logEntry = logEntries.get(0);
 
 		Assert.assertEquals(
@@ -840,6 +840,8 @@ public class JournalTransformerTest {
 				" cannot include itself with dynamic data mapping template ",
 				ddmTemplateKey),
 			logEntry.getMessage());
+
+		Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
 	}
 
 	private void _assertReservedVariable(
@@ -1042,8 +1044,9 @@ public class JournalTransformerTest {
 
 		List<String> options = templateNode.getOptions();
 
-		Assert.assertEquals(options.toString(), 1, options.size());
 		Assert.assertEquals(json, options.get(0));
+
+		Assert.assertEquals(options.toString(), 1, options.size());
 
 		Assert.assertTrue(MapUtil.isEmpty(templateNode.getOptionsMap()));
 	}
@@ -1193,8 +1196,9 @@ public class JournalTransformerTest {
 
 		List<String> options = templateNode.getOptions();
 
-		Assert.assertEquals(options.toString(), 1, options.size());
 		Assert.assertEquals("value", options.get(0));
+
+		Assert.assertEquals(options.toString(), 1, options.size());
 	}
 
 	private void _testCreateTemplateNodeTextDDMFormField(String text) {

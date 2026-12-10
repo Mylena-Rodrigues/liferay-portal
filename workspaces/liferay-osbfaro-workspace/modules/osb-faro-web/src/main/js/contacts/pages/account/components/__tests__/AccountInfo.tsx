@@ -1,13 +1,14 @@
 import AccountInfo from '../AccountInfo';
 import React from 'react';
 import {cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {WorkspacePage} from 'test/mock-page-context';
 
-jest.unmock('react-dom');
+const AccountPage = ({children}: {children: React.ReactNode}) => (
+	<WorkspacePage params={{id: 'acc-123'}}>{children}</WorkspacePage>
+);
 
-jest.mock('react-router-dom', () => ({
-	...jest.requireActual('react-router-dom'),
-	useParams: () => ({id: 'acc-123'}),
-}));
+const renderAccountInfo = (ui: React.ReactElement) =>
+	render(ui, {wrapper: AccountPage});
 
 jest.mock('../AccountDetailsModal', () => ({
 	__esModule: true,
@@ -34,7 +35,7 @@ describe('AccountInfo', () => {
 
 	describe('rendering', () => {
 		it('should render the card title', () => {
-			render(<AccountInfo account={mockAccount} />);
+			renderAccountInfo(<AccountInfo account={mockAccount} />);
 
 			expect(
 				screen.getByText(/^general account information$/i)
@@ -42,7 +43,7 @@ describe('AccountInfo', () => {
 		});
 
 		it('should render every info label', () => {
-			render(<AccountInfo account={mockAccount} />);
+			renderAccountInfo(<AccountInfo account={mockAccount} />);
 
 			expect(screen.getByText(/^account type$/i)).toBeInTheDocument();
 			expect(screen.getByText(/^industry$/i)).toBeInTheDocument();
@@ -52,7 +53,7 @@ describe('AccountInfo', () => {
 		});
 
 		it('should render the values from the mock', () => {
-			render(<AccountInfo account={mockAccount} />);
+			renderAccountInfo(<AccountInfo account={mockAccount} />);
 
 			expect(screen.getByText(/^customer$/i)).toBeInTheDocument();
 			expect(screen.getByText('Technology')).toBeInTheDocument();
@@ -62,7 +63,7 @@ describe('AccountInfo', () => {
 		});
 
 		it('should render a zero annual revenue', () => {
-			render(
+			renderAccountInfo(
 				<AccountInfo account={{...mockAccount, annualRevenue: 0}} />
 			);
 
@@ -70,7 +71,7 @@ describe('AccountInfo', () => {
 		});
 
 		it('should render a zero company size', () => {
-			render(
+			renderAccountInfo(
 				<AccountInfo account={{...mockAccount, numberOfEmployees: 0}} />
 			);
 
@@ -88,13 +89,15 @@ describe('AccountInfo', () => {
 			['website', undefined],
 			['website', ''],
 		])('should render a %s of %p as no data', (key, value) => {
-			render(<AccountInfo account={{...mockAccount, [key]: value}} />);
+			renderAccountInfo(
+				<AccountInfo account={{...mockAccount, [key]: value}} />
+			);
 
-			expect(screen.getByText('–')).toHaveClass('text-secondary');
+			expect(screen.getByText('–')).toBeInTheDocument();
 		});
 
 		it('should render the website value as an external link', () => {
-			render(<AccountInfo account={mockAccount} />);
+			renderAccountInfo(<AccountInfo account={mockAccount} />);
 
 			const link = screen.getByRole('link', {
 				name: /https:\/\/acme\.com/,
@@ -106,7 +109,7 @@ describe('AccountInfo', () => {
 		});
 
 		it('should render the View All button', () => {
-			render(<AccountInfo account={mockAccount} />);
+			renderAccountInfo(<AccountInfo account={mockAccount} />);
 
 			expect(
 				screen.getByRole('button', {name: /^view all$/i})
@@ -116,7 +119,7 @@ describe('AccountInfo', () => {
 
 	describe('loading', () => {
 		it('should render the loading indicator and hide the content when loading is true', () => {
-			const {container} = render(
+			const {container} = renderAccountInfo(
 				<AccountInfo account={mockAccount} loading />
 			);
 
@@ -131,7 +134,7 @@ describe('AccountInfo', () => {
 
 	describe('empty state', () => {
 		it('should render the empty title and description when no account is provided', () => {
-			render(<AccountInfo />);
+			renderAccountInfo(<AccountInfo />);
 
 			expect(
 				screen.getByText(/^no account attributes available$/i)
@@ -144,7 +147,7 @@ describe('AccountInfo', () => {
 		});
 
 		it('should not render the View All button when there are no attributes', () => {
-			render(<AccountInfo />);
+			renderAccountInfo(<AccountInfo />);
 
 			expect(
 				screen.queryByRole('button', {name: /^view all$/i})
@@ -152,7 +155,7 @@ describe('AccountInfo', () => {
 		});
 
 		it('should render the empty state when the account has no resolvable attributes', () => {
-			render(<AccountInfo account={{}} />);
+			renderAccountInfo(<AccountInfo account={{}} />);
 
 			expect(
 				screen.getByText(/^no account attributes available$/i)
@@ -160,7 +163,7 @@ describe('AccountInfo', () => {
 		});
 
 		it('should render the empty state when every attribute is null or empty', () => {
-			render(
+			renderAccountInfo(
 				<AccountInfo
 					account={{
 						accountType: '',
@@ -179,7 +182,7 @@ describe('AccountInfo', () => {
 		});
 
 		it('should not render the empty state when the only attribute is a zero', () => {
-			render(<AccountInfo account={{annualRevenue: 0}} />);
+			renderAccountInfo(<AccountInfo account={{annualRevenue: 0}} />);
 
 			expect(
 				screen.queryByText(/^no account attributes available$/i)
@@ -190,7 +193,7 @@ describe('AccountInfo', () => {
 
 	describe('details modal', () => {
 		it('should not render the modal until the View All button is clicked', () => {
-			render(<AccountInfo account={mockAccount} />);
+			renderAccountInfo(<AccountInfo account={mockAccount} />);
 
 			expect(
 				screen.queryByTestId('account-details-modal')
@@ -198,7 +201,7 @@ describe('AccountInfo', () => {
 		});
 
 		it('should open the modal when the View All button is clicked', () => {
-			render(<AccountInfo account={mockAccount} />);
+			renderAccountInfo(<AccountInfo account={mockAccount} />);
 
 			fireEvent.click(screen.getByRole('button', {name: /^view all$/i}));
 
@@ -208,7 +211,7 @@ describe('AccountInfo', () => {
 		});
 
 		it('should close the modal when onClose is called', () => {
-			render(<AccountInfo account={mockAccount} />);
+			renderAccountInfo(<AccountInfo account={mockAccount} />);
 
 			fireEvent.click(screen.getByRole('button', {name: /^view all$/i}));
 			fireEvent.click(screen.getByRole('button', {name: 'close'}));

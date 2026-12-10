@@ -104,6 +104,7 @@ import com.liferay.portal.kernel.workflow.WorkflowConstants;
 import com.liferay.portal.test.log.LogCapture;
 import com.liferay.portal.test.log.LogEntry;
 import com.liferay.portal.test.log.LoggerTestUtil;
+import com.liferay.portal.test.rule.FeatureFlag;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 import com.liferay.portal.vulcan.util.LocalizedMapUtil;
@@ -116,9 +117,11 @@ import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.apache.commons.lang3.RandomStringUtils;
 
@@ -863,6 +866,15 @@ public class ObjectEntryServiceTest {
 			() -> _objectEntryService.deleteObjectEntry(rootObjectEntryId));
 	}
 
+	@FeatureFlag("LPD-108620")
+	@Test
+	public void testFetchRelatedObjectEntry() throws Exception {
+		_testFetchRelatedObjectEntry(
+			ObjectRelationshipConstants.TYPE_ONE_TO_MANY);
+		_testFetchRelatedObjectEntry(
+			ObjectRelationshipConstants.TYPE_ONE_TO_ONE);
+	}
+
 	@Test
 	public void testGetManyToManyObjectEntries() throws Exception {
 		UnsafeBiFunction<Long, Long, List<ObjectEntry>, PortalException>
@@ -1260,27 +1272,44 @@ public class ObjectEntryServiceTest {
 		_accountEntryLocalService.deleteAccountEntry(accountEntry);
 	}
 
+	@FeatureFlag("LPD-72278")
 	@Test
-	public void testGetOneToManyObjectEntries() throws Exception {
-		UnsafeBiFunction<Long, Long, List<ObjectEntry>, PortalException>
-			unsafeBiFunction = (objectRelationshipId, primaryKey) ->
-				_objectEntryService.getOneToManyObjectEntries(
-					_group.getGroupId(), objectRelationshipId, null, false,
-					primaryKey, true, null, QueryUtil.ALL_POS,
-					QueryUtil.ALL_POS, null);
+	@TestInfo("LPD-116825")
+	public void testGetObjectEntryWithDraftObjectEntry() throws Exception {
+		_objectDefinition.setEnableObjectEntryDraft(true);
+		_objectDefinition.setEnableObjectEntryVersioning(true);
 
-		_testGetObjectEntries(
-			false, false, ObjectRelationshipConstants.TYPE_ONE_TO_MANY,
-			unsafeBiFunction);
-		_testGetObjectEntries(
-			false, true, ObjectRelationshipConstants.TYPE_ONE_TO_MANY,
-			unsafeBiFunction);
-		_testGetObjectEntries(
-			true, false, ObjectRelationshipConstants.TYPE_ONE_TO_MANY,
-			unsafeBiFunction);
-		_testGetObjectEntries(
-			true, true, ObjectRelationshipConstants.TYPE_ONE_TO_MANY,
-			unsafeBiFunction);
+		_objectDefinition =
+			_objectDefinitionLocalService.updateObjectDefinition(
+				_objectDefinition);
+
+		ObjectEntry headObjectEntry = _addObjectEntry(_adminUser);
+
+		ObjectEntry draftObjectEntry =
+			_objectEntryLocalService.addDraftObjectEntry(
+				_adminUser.getUserId(), headObjectEntry.getObjectEntryId(),
+				RandomTestUtil.randomInt(), Collections.emptyMap(),
+				ServiceContextTestUtil.getServiceContext());
+
+		_setResourcePermissions(
+			_objectDefinition.getClassName(), ResourceConstants.SCOPE_COMPANY,
+			String.valueOf(TestPropsValues.getCompanyId()), RoleConstants.USER,
+			new String[] {ActionKeys.VIEW});
+
+		AssertUtils.assertFailure(
+			PrincipalException.MustHavePermission.class,
+			StringBundler.concat(
+				"User ", _user.getUserId(), " must have ", ActionKeys.VIEW,
+				" permission for ", _objectDefinition.getClassName(),
+				StringPool.SPACE, headObjectEntry.getObjectEntryId()),
+			() -> _testGetObjectEntry(draftObjectEntry, _user));
+
+		_setResourcePermissions(
+			_objectDefinition.getClassName(), ResourceConstants.SCOPE_COMPANY,
+			String.valueOf(TestPropsValues.getCompanyId()), RoleConstants.USER,
+			new String[] {ActionKeys.UPDATE, ActionKeys.VIEW});
+
+		_testGetObjectEntry(draftObjectEntry, _user);
 	}
 
 	@Test
@@ -1446,6 +1475,145 @@ public class ObjectEntryServiceTest {
 				" permission for ", _objectDefinition.getClassName(),
 				StringPool.SPACE, objectEntry2.getObjectEntryId()),
 			() -> _testGetObjectEntry(objectEntry2, _user));
+	}
+
+	@FeatureFlag("LPD-108620")
+	@Test
+	public void testGetRelatedObjectEntries() throws Exception {
+		UnsafeBiFunction<Long, Long, List<ObjectEntry>, PortalException>
+			unsafeBiFunction = (objectRelationshipId, primaryKey) ->
+				_objectEntryService.getRelatedObjectEntries(
+					_group.getGroupId(), objectRelationshipId, null, false,
+					primaryKey, true, null, QueryUtil.ALL_POS,
+					QueryUtil.ALL_POS, null);
+
+		_testGetObjectEntries(
+			false, false, ObjectRelationshipConstants.TYPE_ONE_TO_MANY,
+			unsafeBiFunction);
+		_testGetObjectEntries(
+			false, false, ObjectRelationshipConstants.TYPE_ONE_TO_ONE,
+			unsafeBiFunction);
+		_testGetObjectEntries(
+			false, true, ObjectRelationshipConstants.TYPE_ONE_TO_MANY,
+			unsafeBiFunction);
+		_testGetObjectEntries(
+			false, true, ObjectRelationshipConstants.TYPE_ONE_TO_ONE,
+			unsafeBiFunction);
+		_testGetObjectEntries(
+			true, false, ObjectRelationshipConstants.TYPE_ONE_TO_MANY,
+			unsafeBiFunction);
+		_testGetObjectEntries(
+			true, false, ObjectRelationshipConstants.TYPE_ONE_TO_ONE,
+			unsafeBiFunction);
+		_testGetObjectEntries(
+			true, true, ObjectRelationshipConstants.TYPE_ONE_TO_MANY,
+			unsafeBiFunction);
+		_testGetObjectEntries(
+			true, true, ObjectRelationshipConstants.TYPE_ONE_TO_ONE,
+			unsafeBiFunction);
+	}
+
+	@FeatureFlag("LPD-108620")
+	@Test
+	public void testGetRelatedObjectEntriesCount() throws Exception {
+		_testGetRelatedObjectEntriesCount(
+			1, ObjectRelationshipConstants.TYPE_ONE_TO_ONE);
+		_testGetRelatedObjectEntriesCount(
+			2, ObjectRelationshipConstants.TYPE_ONE_TO_MANY);
+	}
+
+	@Test
+	@TestInfo("LPD-118757")
+	public void testGetRelatedObjectEntriesWithAccountEntryRestricted()
+		throws Exception {
+
+		ObjectDefinition accountEntryObjectDefinition =
+			_objectDefinitionLocalService.fetchObjectDefinition(
+				TestPropsValues.getCompanyId(),
+				AccountEntry.class.getSimpleName());
+		ObjectDefinition objectDefinition =
+			ObjectDefinitionTestUtil.publishObjectDefinition();
+
+		ObjectRelationship objectRelationship1 =
+			ObjectRelationshipTestUtil.addObjectRelationship(
+				_objectRelationshipLocalService, accountEntryObjectDefinition,
+				objectDefinition);
+
+		_objectDefinitionLocalService.enableAccountEntryRestricted(
+			objectRelationship1);
+
+		ObjectRelationship objectRelationship2 =
+			ObjectRelationshipTestUtil.addObjectRelationship(
+				_objectRelationshipLocalService, _rootObjectDefinition,
+				objectDefinition);
+
+		Tree tree = TreeTestUtil.createObjectEntryTree(
+			"1", _objectDefinitionLocalService, _objectEntryLocalService,
+			_objectFieldLocalService, _objectRelationshipLocalService,
+			_rootObjectDefinition.getObjectDefinitionId());
+
+		Node rootNode = tree.getRootNode();
+
+		ObjectEntry rootObjectEntry = _objectEntryLocalService.getObjectEntry(
+			rootNode.getPrimaryKey());
+
+		ObjectEntry objectEntry = _objectEntryLocalService.addObjectEntry(
+			0, TestPropsValues.getUserId(),
+			objectDefinition.getObjectDefinitionId(),
+			ObjectEntryFolderConstants.PARENT_OBJECT_ENTRY_FOLDER_ID_DEFAULT,
+			null,
+			HashMapBuilder.<String, Serializable>put(
+				() -> {
+					ObjectField objectField =
+						_objectFieldLocalService.getObjectField(
+							objectRelationship1.getObjectFieldId2());
+
+					return objectField.getName();
+				},
+				() -> {
+					AccountEntry accountEntry =
+						_accountEntryLocalService.addAccountEntry(
+							StringPool.BLANK, TestPropsValues.getUserId(),
+							AccountConstants.PARENT_ACCOUNT_ENTRY_ID_DEFAULT,
+							RandomTestUtil.randomString(), null, null, null,
+							null, null,
+							AccountConstants.ACCOUNT_ENTRY_TYPE_BUSINESS,
+							WorkflowConstants.STATUS_APPROVED,
+							ServiceContextTestUtil.getServiceContext());
+
+					_accountEntryUserRelLocalService.addAccountEntryUserRel(
+						accountEntry.getAccountEntryId(), _user.getUserId());
+
+					return accountEntry.getAccountEntryId();
+				}
+			).put(
+				() -> {
+					ObjectField objectField =
+						_objectFieldLocalService.getObjectField(
+							objectRelationship2.getObjectFieldId2());
+
+					return objectField.getName();
+				},
+				rootObjectEntry.getObjectEntryId()
+			).build(),
+			ServiceContextTestUtil.getServiceContext());
+
+		try (ContextUserReplace contextUserReplace = new ContextUserReplace(
+				_user)) {
+
+			Assert.assertEquals(
+				Collections.singletonList(objectEntry),
+				_objectEntryService.getRelatedObjectEntries(
+					ObjectDefinitionConstants.GROUP_ID_DEFAULT,
+					objectRelationship2.getObjectRelationshipId(), null, false,
+					rootObjectEntry.getObjectEntryId(), true, null,
+					QueryUtil.ALL_POS, QueryUtil.ALL_POS, null));
+		}
+
+		_objectRelationshipLocalService.deleteObjectRelationship(
+			objectRelationship1);
+		_objectRelationshipLocalService.deleteObjectRelationship(
+			objectRelationship2);
 	}
 
 	@Test
@@ -2043,6 +2211,40 @@ public class ObjectEntryServiceTest {
 		}
 	}
 
+	private void _testFetchRelatedObjectEntry(String type) throws Exception {
+		ObjectRelationship objectRelationship =
+			ObjectRelationshipTestUtil.addObjectRelationship(
+				_objectRelationshipLocalService, _objectDefinition,
+				_objectDefinition,
+				ObjectRelationshipConstants.DELETION_TYPE_PREVENT,
+				StringUtil.randomId(), type);
+
+		ObjectEntry objectEntry1 = _addObjectEntry(_adminUser);
+		ObjectEntry objectEntry2 = _addObjectEntry(_adminUser);
+
+		ObjectRelationshipTestUtil.relateObjectEntries(
+			objectEntry1.getObjectEntryId(), objectEntry2.getObjectEntryId(),
+			objectRelationship, TestPropsValues.getUserId());
+
+		try (ContextUserReplace contextUserReplace = new ContextUserReplace(
+				_adminUser)) {
+
+			ObjectEntry relatedObjectEntry =
+				_objectEntryService.fetchRelatedObjectEntry(
+					_group.getGroupId(),
+					objectRelationship.getObjectRelationshipId(),
+					objectEntry2.getObjectEntryId());
+
+			Assert.assertEquals(
+				objectEntry1.getObjectEntryId(),
+				relatedObjectEntry.getObjectEntryId());
+		}
+		finally {
+			_objectRelationshipLocalService.deleteObjectRelationship(
+				objectRelationship);
+		}
+	}
+
 	private void _testGetObjectEntries(
 			boolean hasPermission, boolean sqlCheckEnabled, String type,
 			UnsafeBiFunction<Long, Long, List<ObjectEntry>, PortalException>
@@ -2066,26 +2268,38 @@ public class ObjectEntryServiceTest {
 			objectEntry.getObjectEntryId(),
 			relatedObjectEntry1.getObjectEntryId(), objectRelationship,
 			TestPropsValues.getUserId());
-		ObjectRelationshipTestUtil.relateObjectEntries(
-			objectEntry.getObjectEntryId(),
-			relatedObjectEntry2.getObjectEntryId(), objectRelationship,
-			TestPropsValues.getUserId());
 
-		_setResourcePermissions(
-			_objectDefinition.getClassName(),
-			ResourceConstants.SCOPE_INDIVIDUAL,
-			String.valueOf(relatedObjectEntry1.getObjectEntryId()),
-			RoleConstants.USER, new String[] {ActionKeys.VIEW});
+		boolean oneToOne = StringUtil.equals(
+			type, ObjectRelationshipConstants.TYPE_ONE_TO_ONE);
 
-		if (hasPermission) {
+		if (!oneToOne) {
+			ObjectRelationshipTestUtil.relateObjectEntries(
+				objectEntry.getObjectEntryId(),
+				relatedObjectEntry2.getObjectEntryId(), objectRelationship,
+				TestPropsValues.getUserId());
+		}
+
+		Set<ObjectEntry> expectedObjectEntries = new HashSet<>();
+
+		if (hasPermission || !oneToOne) {
+			_setResourcePermissions(
+				_objectDefinition.getClassName(),
+				ResourceConstants.SCOPE_INDIVIDUAL,
+				String.valueOf(relatedObjectEntry1.getObjectEntryId()),
+				RoleConstants.USER, new String[] {ActionKeys.VIEW});
+
+			expectedObjectEntries.add(relatedObjectEntry1);
+		}
+
+		if (hasPermission && !oneToOne) {
 			_setResourcePermissions(
 				_objectDefinition.getClassName(),
 				ResourceConstants.SCOPE_INDIVIDUAL,
 				String.valueOf(relatedObjectEntry2.getObjectEntryId()),
 				RoleConstants.USER, new String[] {ActionKeys.VIEW});
-		}
 
-		_setUser(_user);
+			expectedObjectEntries.add(relatedObjectEntry2);
+		}
 
 		try (ConfigurationTemporarySwapper configurationTemporarySwapper =
 				new ConfigurationTemporarySwapper(
@@ -2093,28 +2307,18 @@ public class ObjectEntryServiceTest {
 						"configuration.InlinePermissionConfiguration",
 					HashMapDictionaryBuilder.<String, Object>put(
 						"sqlCheckEnabled", sqlCheckEnabled
-					).build())) {
+					).build());
+			ContextUserReplace contextUserReplace = new ContextUserReplace(
+				_user)) {
 
-			if (hasPermission) {
-				Assert.assertEquals(
-					SetUtil.fromArray(relatedObjectEntry1, relatedObjectEntry2),
-					SetUtil.fromList(
-						unsafeBiFunction.apply(
-							objectRelationship.getObjectRelationshipId(),
-							objectEntry.getObjectEntryId())));
-			}
-			else {
-				Assert.assertEquals(
-					SetUtil.fromArray(relatedObjectEntry1),
-					SetUtil.fromList(
-						unsafeBiFunction.apply(
-							objectRelationship.getObjectRelationshipId(),
-							objectEntry.getObjectEntryId())));
-			}
+			Assert.assertEquals(
+				expectedObjectEntries,
+				SetUtil.fromList(
+					unsafeBiFunction.apply(
+						objectRelationship.getObjectRelationshipId(),
+						objectEntry.getObjectEntryId())));
 		}
 		finally {
-			_setUser(_adminUser);
-
 			_objectRelationshipLocalService.deleteObjectRelationship(
 				objectRelationship);
 		}
@@ -2127,6 +2331,44 @@ public class ObjectEntryServiceTest {
 				user)) {
 
 			_objectEntryService.getObjectEntry(objectEntry.getObjectEntryId());
+		}
+	}
+
+	private void _testGetRelatedObjectEntriesCount(
+			int expectedRelatedObjectEntriesCount, String type)
+		throws Exception {
+
+		ObjectRelationship objectRelationship =
+			ObjectRelationshipTestUtil.addObjectRelationship(
+				_objectRelationshipLocalService, _objectDefinition,
+				_objectDefinition,
+				ObjectRelationshipConstants.DELETION_TYPE_PREVENT,
+				StringUtil.randomId(), type);
+
+		ObjectEntry objectEntry1 = _addObjectEntry(_adminUser);
+
+		for (int i = 0; i < expectedRelatedObjectEntriesCount; i++) {
+			ObjectEntry objectEntry2 = _addObjectEntry(_adminUser);
+
+			ObjectRelationshipTestUtil.relateObjectEntries(
+				objectEntry1.getObjectEntryId(),
+				objectEntry2.getObjectEntryId(), objectRelationship,
+				TestPropsValues.getUserId());
+		}
+
+		try (ContextUserReplace contextUserReplace = new ContextUserReplace(
+				_adminUser)) {
+
+			Assert.assertEquals(
+				expectedRelatedObjectEntriesCount,
+				_objectEntryService.getRelatedObjectEntriesCount(
+					_group.getGroupId(),
+					objectRelationship.getObjectRelationshipId(), null,
+					objectEntry1.getObjectEntryId(), true, null));
+		}
+		finally {
+			_objectRelationshipLocalService.deleteObjectRelationship(
+				objectRelationship);
 		}
 	}
 

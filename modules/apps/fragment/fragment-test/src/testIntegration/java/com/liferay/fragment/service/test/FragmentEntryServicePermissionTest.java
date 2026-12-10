@@ -21,6 +21,7 @@ import com.liferay.portal.kernel.model.ResourceConstants;
 import com.liferay.portal.kernel.model.Role;
 import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.model.role.RoleConstants;
+import com.liferay.portal.kernel.repository.model.FileEntry;
 import com.liferay.portal.kernel.security.auth.PrincipalException;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.UserGroupRoleLocalServiceUtil;
@@ -434,15 +435,38 @@ public class FragmentEntryServicePermissionTest {
 	}
 
 	@Test
-	public void testFetchFragmentEntryWithPermissions() throws Exception {
-		FragmentEntry fragmentEntry = FragmentEntryTestUtil.addFragmentEntry(
-			_fragmentCollection.getFragmentCollectionId(),
-			RandomTestUtil.randomString());
+	@TestInfo("LPD-116158")
+	public void testFetchDraft() throws Exception {
+		_group2 = GroupTestUtil.addGroup();
 
-		UserTestUtil.setUser(_user);
+		_setRolePermissions(FragmentActionKeys.MANAGE_FRAGMENT_ENTRIES);
 
-		_fragmentEntryService.fetchFragmentEntry(
-			fragmentEntry.getFragmentEntryId());
+		_testFetchDraftWithFragmentEntryFromAnotherGroup();
+		_testFetchDraftWithNonexistentDraft();
+		_testFetchDraftWithPermissions();
+	}
+
+	@Test
+	@TestInfo("LPD-116158")
+	public void testFetchFragmentEntry() throws Exception {
+		_group2 = GroupTestUtil.addGroup();
+
+		_setRolePermissions(FragmentActionKeys.MANAGE_FRAGMENT_ENTRIES);
+
+		_testFetchFragmentEntryWithFragmentEntryFromAnotherGroup();
+		_testFetchFragmentEntryWithNonexistentFragmentEntry();
+		_testFetchFragmentEntryWithPermissions();
+	}
+
+	@Test
+	@TestInfo("LPD-116158")
+	public void testGetDraft() throws Exception {
+		_group2 = GroupTestUtil.addGroup();
+
+		_setRolePermissions(FragmentActionKeys.MANAGE_FRAGMENT_ENTRIES);
+
+		_testGetDraftWithFragmentEntryFromAnotherGroup();
+		_testGetDraftWithPermissions();
 	}
 
 	@Test
@@ -491,9 +515,10 @@ public class FragmentEntryServicePermissionTest {
 			_fragmentEntryService.getFragmentEntries(
 				_fragmentCollection.getFragmentCollectionId());
 
+		Assert.assertEquals(fragmentEntry, fragmentEntries.get(0));
+
 		Assert.assertEquals(
 			fragmentEntries.toString(), 1, fragmentEntries.size());
-		Assert.assertEquals(fragmentEntry, fragmentEntries.get(0));
 	}
 
 	@Test(expected = PrincipalException.MustHavePermission.class)
@@ -566,14 +591,16 @@ public class FragmentEntryServicePermissionTest {
 		FragmentEntry fragmentEntry = FragmentEntryTestUtil.addFragmentEntry(
 			_fragmentCollection.getFragmentCollectionId());
 
-		long previewFileEntryId = fragmentEntry.getPreviewFileEntryId();
-
 		_setRolePermissions(FragmentActionKeys.MANAGE_FRAGMENT_ENTRIES);
 
 		UserTestUtil.setUser(_user);
 
+		FileEntry previewFileEntry = FragmentTestUtil.addPreviewFileEntry(
+			_group1.getGroupId());
+
 		_fragmentEntryService.updateFragmentEntry(
-			fragmentEntry.getFragmentEntryId(), previewFileEntryId + 1);
+			fragmentEntry.getFragmentEntryId(),
+			previewFileEntry.getFileEntryId());
 	}
 
 	@Test(expected = PrincipalException.MustHavePermission.class)
@@ -641,6 +668,147 @@ public class FragmentEntryServicePermissionTest {
 		UserGroupRoleLocalServiceUtil.addUserGroupRoles(
 			_user.getUserId(), _group1.getGroupId(),
 			new long[] {_role.getRoleId()});
+	}
+
+	private void _testFetchDraftWithFragmentEntryFromAnotherGroup()
+		throws Exception {
+
+		UserTestUtil.setUser(TestPropsValues.getUser());
+
+		FragmentEntry fragmentEntry = _addFragmentEntry(_group2.getGroupId());
+
+		_fragmentEntryLocalService.getDraft(fragmentEntry.getFragmentEntryId());
+
+		UserTestUtil.setUser(_user);
+
+		try {
+			_fragmentEntryService.fetchDraft(
+				fragmentEntry.getFragmentEntryId());
+
+			Assert.fail();
+		}
+		catch (PrincipalException.MustHavePermission principalException) {
+			_assertMustHavePermission(
+				principalException, _group2.getGroupId(),
+				FragmentConstants.RESOURCE_NAME);
+		}
+	}
+
+	private void _testFetchDraftWithNonexistentDraft() throws Exception {
+		UserTestUtil.setUser(TestPropsValues.getUser());
+
+		FragmentEntry fragmentEntry = FragmentEntryTestUtil.addFragmentEntry(
+			_fragmentCollection.getFragmentCollectionId());
+
+		UserTestUtil.setUser(_user);
+
+		Assert.assertNull(
+			_fragmentEntryService.fetchDraft(
+				fragmentEntry.getFragmentEntryId()));
+	}
+
+	private void _testFetchDraftWithPermissions() throws Exception {
+		UserTestUtil.setUser(TestPropsValues.getUser());
+
+		FragmentEntry fragmentEntry = FragmentEntryTestUtil.addFragmentEntry(
+			_fragmentCollection.getFragmentCollectionId());
+
+		_fragmentEntryLocalService.getDraft(fragmentEntry.getFragmentEntryId());
+
+		UserTestUtil.setUser(_user);
+
+		FragmentEntry draftFragmentEntry = _fragmentEntryService.fetchDraft(
+			fragmentEntry.getFragmentEntryId());
+
+		Assert.assertEquals(
+			fragmentEntry.getFragmentEntryId(), draftFragmentEntry.getHeadId());
+	}
+
+	private void _testFetchFragmentEntryWithFragmentEntryFromAnotherGroup()
+		throws Exception {
+
+		UserTestUtil.setUser(TestPropsValues.getUser());
+
+		FragmentEntry fragmentEntry = _addFragmentEntry(_group2.getGroupId());
+
+		UserTestUtil.setUser(_user);
+
+		try {
+			_fragmentEntryService.fetchFragmentEntry(
+				fragmentEntry.getFragmentEntryId());
+
+			Assert.fail();
+		}
+		catch (PrincipalException.MustHavePermission principalException) {
+			_assertMustHavePermission(
+				principalException, _group2.getGroupId(),
+				FragmentConstants.RESOURCE_NAME);
+		}
+	}
+
+	private void _testFetchFragmentEntryWithNonexistentFragmentEntry()
+		throws Exception {
+
+		UserTestUtil.setUser(_user);
+
+		Assert.assertNull(
+			_fragmentEntryService.fetchFragmentEntry(
+				RandomTestUtil.nextLong()));
+	}
+
+	private void _testFetchFragmentEntryWithPermissions() throws Exception {
+		UserTestUtil.setUser(TestPropsValues.getUser());
+
+		FragmentEntry fragmentEntry = FragmentEntryTestUtil.addFragmentEntry(
+			_fragmentCollection.getFragmentCollectionId());
+
+		UserTestUtil.setUser(_user);
+
+		FragmentEntry fetchedFragmentEntry =
+			_fragmentEntryService.fetchFragmentEntry(
+				fragmentEntry.getFragmentEntryId());
+
+		Assert.assertEquals(fragmentEntry, fetchedFragmentEntry);
+	}
+
+	private void _testGetDraftWithFragmentEntryFromAnotherGroup()
+		throws Exception {
+
+		UserTestUtil.setUser(TestPropsValues.getUser());
+
+		FragmentEntry fragmentEntry = _addFragmentEntry(_group2.getGroupId());
+
+		UserTestUtil.setUser(_user);
+
+		try {
+			_fragmentEntryService.getDraft(fragmentEntry.getFragmentEntryId());
+
+			Assert.fail();
+		}
+		catch (PrincipalException.MustHavePermission principalException) {
+			_assertMustHavePermission(
+				principalException, _group2.getGroupId(),
+				FragmentConstants.RESOURCE_NAME);
+		}
+
+		Assert.assertNull(
+			_fragmentEntryLocalService.fetchDraft(
+				fragmentEntry.getFragmentEntryId()));
+	}
+
+	private void _testGetDraftWithPermissions() throws Exception {
+		UserTestUtil.setUser(TestPropsValues.getUser());
+
+		FragmentEntry fragmentEntry = FragmentEntryTestUtil.addFragmentEntry(
+			_fragmentCollection.getFragmentCollectionId());
+
+		UserTestUtil.setUser(_user);
+
+		FragmentEntry draftFragmentEntry = _fragmentEntryService.getDraft(
+			fragmentEntry.getFragmentEntryId());
+
+		Assert.assertEquals(
+			fragmentEntry.getFragmentEntryId(), draftFragmentEntry.getHeadId());
 	}
 
 	private void _testMoveFragmentEntryWithFragmentCollectionFromAnotherGroup()
@@ -925,14 +1093,17 @@ public class FragmentEntryServicePermissionTest {
 
 		UserTestUtil.setUser(_user);
 
+		FileEntry previewFileEntry = FragmentTestUtil.addPreviewFileEntry(
+			_group1.getGroupId());
+
 		_fragmentEntryService.updateFragmentEntry(
 			fragmentEntry.getFragmentEntryId(),
 			fragmentEntry.getFragmentCollectionId(),
 			RandomTestUtil.randomString(), StringPool.BLANK,
 			RandomTestUtil.randomString(), StringPool.BLANK,
 			fragmentEntry.isCacheable(), "{\n\t\"fieldSets\": [\n\t]\n}",
-			fragmentEntry.getIcon(), 1, false, fragmentEntry.getTypeOptions(),
-			WorkflowConstants.STATUS_APPROVED);
+			fragmentEntry.getIcon(), previewFileEntry.getFileEntryId(), false,
+			fragmentEntry.getTypeOptions(), WorkflowConstants.STATUS_APPROVED);
 	}
 
 	private void _testUpdateFragmentEntryValuesAndPreviewFileEntryIdWithoutPermissions()

@@ -26,7 +26,6 @@ import com.liferay.list.type.service.ListTypeDefinitionLocalService;
 import com.liferay.list.type.service.ListTypeEntryLocalService;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.configuration.test.util.CompanyConfigurationTemporarySwapper;
-import com.liferay.portal.kernel.bean.BeanPropertiesUtil;
 import com.liferay.portal.kernel.model.Address;
 import com.liferay.portal.kernel.model.Country;
 import com.liferay.portal.kernel.model.Region;
@@ -174,9 +173,6 @@ public class BillingAddressResourceTest
 		BillingAddress expectedPatchBillingAddress =
 			randomPatchBillingAddress.clone();
 
-		BeanPropertiesUtil.copyProperties(
-			expectedPatchBillingAddress, randomPatchBillingAddress);
-
 		BillingAddress getBillingAddress =
 			billingAddressResource.
 				getOrderByExternalReferenceCodeBillingAddress(
@@ -197,9 +193,6 @@ public class BillingAddressResourceTest
 		BillingAddress expectedPatchBillingAddress =
 			randomPatchBillingAddress.clone();
 
-		BeanPropertiesUtil.copyProperties(
-			expectedPatchBillingAddress, randomPatchBillingAddress);
-
 		BillingAddress getBillingAddress =
 			billingAddressResource.getOrderIdBillingAddress(
 				_commerceOrder.getCommerceOrderId());
@@ -213,8 +206,8 @@ public class BillingAddressResourceTest
 	@Override
 	protected String[] getAdditionalAssertFieldNames() {
 		return new String[] {
-			"city", "description", "name", "phoneNumber", "street1", "street2",
-			"street3", "subtype", "zip"
+			"city", "description", "externalReferenceCode", "name",
+			"phoneNumber", "street1", "street2", "street3", "subtype", "zip"
 		};
 	}
 

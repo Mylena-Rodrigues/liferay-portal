@@ -7,15 +7,12 @@ package com.liferay.osb.faro.web.internal.fragment.renderer;
 
 import com.liferay.fragment.renderer.FragmentRenderer;
 import com.liferay.fragment.renderer.FragmentRendererContext;
-import com.liferay.frontend.taglib.clay.servlet.taglib.DropdownMenuTag;
 import com.liferay.osb.faro.model.FaroChannel;
 import com.liferay.osb.faro.web.internal.display.context.ChannelSelectorDisplayContext;
 import com.liferay.portal.kernel.language.Language;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-
-import java.io.IOException;
 
 import java.util.Locale;
 
@@ -26,7 +23,7 @@ import org.osgi.service.component.annotations.Reference;
  * @author Eudaldo Alonso
  */
 @Component(service = FragmentRenderer.class)
-public class FaroChannelSelectorFragmentRenderer implements FragmentRenderer {
+public class FaroChannelSelectorFragmentRenderer extends BaseFragmentRenderer {
 
 	@Override
 	public String getCollectionKey() {
@@ -45,10 +42,9 @@ public class FaroChannelSelectorFragmentRenderer implements FragmentRenderer {
 
 	@Override
 	public void render(
-			FragmentRendererContext fragmentRendererContext,
-			HttpServletRequest httpServletRequest,
-			HttpServletResponse httpServletResponse)
-		throws IOException {
+		FragmentRendererContext fragmentRendererContext,
+		HttpServletRequest httpServletRequest,
+		HttpServletResponse httpServletResponse) {
 
 		ChannelSelectorDisplayContext channelSelectorDisplayContext =
 			new ChannelSelectorDisplayContext(httpServletRequest);
@@ -60,22 +56,13 @@ public class FaroChannelSelectorFragmentRenderer implements FragmentRenderer {
 			return;
 		}
 
-		DropdownMenuTag dropdownMenuTag = new DropdownMenuTag();
+		super.render(
+			fragmentRendererContext, httpServletRequest, httpServletResponse);
+	}
 
-		dropdownMenuTag.setBlock(true);
-		dropdownMenuTag.setCssClass("mb-3");
-		dropdownMenuTag.setDisplayType("secondary");
-		dropdownMenuTag.setLabel(faroChannel.getName());
-
-		try {
-			dropdownMenuTag.setDropdownItems(
-				channelSelectorDisplayContext.getDropdownItems());
-
-			dropdownMenuTag.doTag(httpServletRequest, httpServletResponse);
-		}
-		catch (Exception exception) {
-			throw new IOException(exception);
-		}
+	@Override
+	protected String getModule(HttpServletRequest httpServletRequest) {
+		return "{ChannelSelector} from osb-faro-web";
 	}
 
 	@Reference

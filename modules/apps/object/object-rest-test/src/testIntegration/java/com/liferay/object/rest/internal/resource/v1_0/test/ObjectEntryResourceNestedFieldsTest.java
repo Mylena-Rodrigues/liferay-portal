@@ -46,7 +46,6 @@ import com.liferay.portal.kernel.model.ResourceConstants;
 import com.liferay.portal.kernel.model.Role;
 import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.model.role.RoleConstants;
-import com.liferay.portal.kernel.module.util.SystemBundleUtil;
 import com.liferay.portal.kernel.repository.model.FileEntry;
 import com.liferay.portal.kernel.security.auth.PrincipalThreadLocal;
 import com.liferay.portal.kernel.security.permission.ActionKeys;
@@ -60,6 +59,7 @@ import com.liferay.portal.kernel.test.ReflectionTestUtil;
 import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.randomizerbumpers.UniqueStringRandomizerBumper;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
+import com.liferay.portal.kernel.test.util.BundleContextTestUtil;
 import com.liferay.portal.kernel.test.util.GroupTestUtil;
 import com.liferay.portal.kernel.test.util.HTTPTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
@@ -587,8 +587,6 @@ public class ObjectEntryResourceNestedFieldsTest
 
 		JSONArray itemsJSONArray = jsonObject.getJSONArray("items");
 
-		Assert.assertEquals(1, itemsJSONArray.length());
-
 		_assertNestedFieldsFieldsInRelationships(
 			0, nestedFieldDepth, itemsJSONArray.getJSONObject(0),
 			new String[] {
@@ -604,6 +602,8 @@ public class ObjectEntryResourceNestedFieldsTest
 				Type.ONE_TO_MANY, Type.MANY_TO_MANY, Type.ONE_TO_MANY,
 				Type.MANY_TO_MANY, Type.ONE_TO_MANY
 			});
+
+		Assert.assertEquals(1, itemsJSONArray.length());
 
 		// Without fields, many to many relationship
 
@@ -847,13 +847,13 @@ public class ObjectEntryResourceNestedFieldsTest
 
 		JSONArray itemsJSONArray = jsonObject.getJSONArray("items");
 
-		Assert.assertEquals(
-			itemsJSONArray.toString(), 1, itemsJSONArray.length());
-
 		JSONObject objectEntryJSONObject = itemsJSONArray.getJSONObject(0);
 
 		Assert.assertNull(
 			objectEntryJSONObject.getJSONObject("systemProperties"));
+
+		Assert.assertEquals(
+			itemsJSONArray.toString(), 1, itemsJSONArray.length());
 
 		objectEntryJSONObject = getNestedFieldsObjectEntryJSONObject(
 			null, "systemProperties.objectDefinitionBrief", objectDefinition);
@@ -1488,7 +1488,8 @@ public class ObjectEntryResourceNestedFieldsTest
 
 		AtomicInteger atomicInteger = new AtomicInteger();
 
-		BundleContext bundleContext = SystemBundleUtil.getBundleContext();
+		BundleContext bundleContext = BundleContextTestUtil.getBundleContext(
+			ObjectEntryResourceNestedFieldsTest.class);
 
 		ServiceRegistration<?> serviceRegistration =
 			bundleContext.registerService(

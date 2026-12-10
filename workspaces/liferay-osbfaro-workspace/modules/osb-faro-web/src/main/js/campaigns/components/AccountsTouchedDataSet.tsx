@@ -11,11 +11,12 @@ import {
 	lifecycleStagesLabelMap,
 } from 'contacts/pages/account/utils/constants';
 import {pickBy} from 'lodash';
-import {Routes, setUriQueryValues} from 'shared/util/router';
+import {setUriQueryValues} from 'shared/util/url';
 import {toThousands} from 'shared/util/numbers';
 import {useAccountFilter} from 'shared/hooks/useAccountFilter';
 import {useRangeQueryValues} from 'shared/hooks/useRangeQueryValues';
 import {ILifecycleDetail} from 'shared/api/lifecycle';
+import {usePageConfig} from 'shared/context/pageConfig';
 
 interface IAccountsTouchedDataSetProps {
 	campaignId: string;
@@ -71,6 +72,8 @@ const AccountsTouchedDataSet: React.FC<IAccountsTouchedDataSetProps> = ({
 	lifecycles,
 	loading,
 }) => {
+	const {accountURL} = usePageConfig();
+
 	const {accountId} = useAccountFilter();
 	const {apiRangeParams} = useRangeQueryValues();
 
@@ -98,10 +101,8 @@ const AccountsTouchedDataSet: React.FC<IAccountsTouchedDataSetProps> = ({
 					value: string;
 				}) =>
 					columns.nameAndLinkRenderer({
-						channelId,
-						groupId,
 						itemData,
-						route: Routes.CONTACTS_ACCOUNT_OVERVIEW,
+						url: accountURL,
 						value,
 					}),
 

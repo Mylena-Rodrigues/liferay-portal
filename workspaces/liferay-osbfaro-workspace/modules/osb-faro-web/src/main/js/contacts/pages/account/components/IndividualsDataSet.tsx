@@ -5,9 +5,9 @@ import {
 	FrontendDataSet,
 	pagination,
 } from 'shared/components/FrontendDataSet';
-import {Routes, setUriQueryValues} from 'shared/util/router';
-import {useParams} from 'react-router-dom';
+import {setUriQueryValues} from 'shared/util/url';
 import {useRangeQueryValues} from 'shared/hooks/useRangeQueryValues';
+import {usePageConfig} from 'shared/context/pageConfig';
 
 const FDS_ID = 'account-individuals-dataset';
 
@@ -57,12 +57,9 @@ const IndividualsDataSet: React.FC<IIndividualsDataSetProps> = ({
 	const {
 		channelId = '',
 		groupId = '',
-		id = '',
-	} = useParams<{
-		channelId: string;
-		groupId: string;
-		id: string;
-	}>();
+		individualURL,
+		params: {id = ''},
+	} = usePageConfig();
 
 	const {apiRangeParams, routeRangeParams} = useRangeQueryValues();
 
@@ -84,11 +81,9 @@ const IndividualsDataSet: React.FC<IIndividualsDataSetProps> = ({
 					value: string;
 				}) =>
 					columns.nameAndLinkRenderer({
-						channelId,
-						groupId,
 						itemData,
 						queryValues: routeRangeParams,
-						route: Routes.CONTACTS_INDIVIDUAL,
+						url: individualURL,
 						value,
 					}),
 				jobTitleRenderer: ({

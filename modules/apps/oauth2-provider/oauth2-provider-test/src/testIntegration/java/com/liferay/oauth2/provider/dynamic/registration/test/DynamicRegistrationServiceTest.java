@@ -285,6 +285,8 @@ public class DynamicRegistrationServiceTest extends BaseClientTestCase {
 
 		Assert.assertEquals(
 			clientName, responseJSONObject.getString("client_name"));
+		Assert.assertFalse(
+			responseJSONObject.has(OAuthConstants.CLIENT_SECRET));
 
 		Assert.assertNull(
 			response.getHeaderString("Access-Control-Allow-Origin"));
@@ -305,10 +307,11 @@ public class DynamicRegistrationServiceTest extends BaseClientTestCase {
 		JSONArray grantTypesJSONArray =
 			addAdditionalInfoJSONObject.getJSONArray("grantTypes");
 
-		Assert.assertEquals(1, grantTypesJSONArray.length());
 		Assert.assertEquals(
 			OAuthConstants.AUTHORIZATION_CODE_GRANT,
 			grantTypesJSONArray.getString(0));
+
+		Assert.assertEquals(1, grantTypesJSONArray.length());
 
 		Assert.assertEquals(
 			"authenticated", addAdditionalInfoJSONObject.getString("mode"));
@@ -899,6 +902,46 @@ public class DynamicRegistrationServiceTest extends BaseClientTestCase {
 	}
 
 	@Test
+	public void testRegisterWithClientSecretJWT() throws Exception {
+		long companyId = TestPropsValues.getCompanyId();
+
+		WebTarget registerWebTarget = getRegisterWebTarget();
+
+		String bodyJSON = _createOpenRegistrationJSONObject(
+			true, _getRandomRedirectURI()
+		).put(
+			"token_endpoint_auth_method", "client_secret_jwt"
+		).toString();
+
+		try (CompanyConfigurationTemporarySwapper
+				companyConfigurationTemporarySwapper =
+					_createCompanyConfigurationTemporarySwapper(companyId)) {
+
+			Invocation.Builder invocationBuilder = registerWebTarget.request();
+
+			Response response = invocationBuilder.method(
+				"post", Entity.json(bodyJSON));
+
+			Assert.assertEquals(201, response.getStatus());
+
+			JSONObject responseJSONObject = parseJSONObject(response);
+
+			OAuth2Application oAuth2Application =
+				_oAuth2ApplicationLocalService.fetchOAuth2Application(
+					companyId,
+					responseJSONObject.getString(OAuthConstants.CLIENT_ID));
+
+			Assert.assertEquals(
+				"client_secret_jwt",
+				oAuth2Application.getClientAuthenticationMethod());
+			Assert.assertEquals(
+				_oAuth2ApplicationLocalService.getPlaintextClientSecret(
+					oAuth2Application),
+				responseJSONObject.getString(OAuthConstants.CLIENT_SECRET));
+		}
+	}
+
+	@Test
 	public void testRegisterWithInvalidBearerToken() throws Exception {
 		_testRegisterWithInvalidBearerToken(RandomTestUtil.randomString());
 
@@ -1384,6 +1427,7 @@ public class DynamicRegistrationServiceTest extends BaseClientTestCase {
 		jsonObject = parseJSONObject(response);
 
 		Assert.assertEquals(clientName, jsonObject.getString("client_name"));
+		Assert.assertFalse(jsonObject.has(OAuthConstants.CLIENT_SECRET));
 	}
 
 	private void _testUpdateClientRegistrationWithClientCredentialsGrant()

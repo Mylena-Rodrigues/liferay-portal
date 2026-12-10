@@ -3,8 +3,6 @@ import UtmParametersCard from '../UtmParametersCard';
 import {fireEvent, render, screen, within} from '@testing-library/react';
 import {UtmParameters} from 'campaigns/utils/types';
 
-jest.unmock('react-dom');
-
 const UTM_PARAMETERS: UtmParameters = {
 	utmCampaign: ['q3-manufacturing-webinar'],
 	utmContent: ['hero-banner', 'footer-cta'],
@@ -131,12 +129,12 @@ describe('UtmParametersCard', () => {
 
 		expect(
 			screen.getByText(/^no utm parameters were found$/i)
-		).toBeTruthy();
+		).toBeInTheDocument();
 		expect(
 			screen.getByText(
 				/^this campaign has no utm parameters associated with it yet\.$/i
 			)
-		).toBeTruthy();
+		).toBeInTheDocument();
 		expect(container.querySelector('table')).toBeNull();
 	});
 });

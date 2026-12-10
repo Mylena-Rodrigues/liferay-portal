@@ -6,6 +6,7 @@
 package com.liferay.oauth2.provider.service.impl;
 
 import com.liferay.document.library.kernel.model.DLFolderConstants;
+import com.liferay.oauth2.provider.configuration.OAuth2ProviderApplicationHeadlessServerConfiguration;
 import com.liferay.oauth2.provider.constants.ClientProfile;
 import com.liferay.oauth2.provider.constants.GrantType;
 import com.liferay.oauth2.provider.constants.OAuth2ApplicationConstants;
@@ -35,6 +36,7 @@ import com.liferay.oauth2.provider.service.persistence.OAuth2AuthorizationPersis
 import com.liferay.oauth2.provider.util.OAuth2JWKValidatorUtil;
 import com.liferay.oauth2.provider.util.OAuth2SecureRandomGenerator;
 import com.liferay.oauth2.provider.util.builder.OAuth2ScopeBuilder;
+import com.liferay.osgi.util.configuration.ConfigurationFactoryUtil;
 import com.liferay.petra.io.unsync.UnsyncByteArrayInputStream;
 import com.liferay.petra.io.unsync.UnsyncByteArrayOutputStream;
 import com.liferay.petra.string.StringBundler;
@@ -47,6 +49,7 @@ import com.liferay.portal.kernel.dao.orm.PropertyFactoryUtil;
 import com.liferay.portal.kernel.dao.orm.QueryUtil;
 import com.liferay.portal.kernel.exception.ImageTypeException;
 import com.liferay.portal.kernel.exception.PortalException;
+import com.liferay.portal.kernel.exception.SystemException;
 import com.liferay.portal.kernel.image.ImageBag;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
@@ -60,6 +63,9 @@ import com.liferay.portal.kernel.repository.model.FileEntry;
 import com.liferay.portal.kernel.repository.model.Folder;
 import com.liferay.portal.kernel.search.Indexable;
 import com.liferay.portal.kernel.search.IndexableType;
+import com.liferay.portal.kernel.security.fips.FIPSModeValidator;
+import com.liferay.portal.kernel.security.pwd.PasswordEncryptor;
+import com.liferay.portal.kernel.security.pwd.PasswordEncryptorUtil;
 import com.liferay.portal.kernel.service.GroupLocalService;
 import com.liferay.portal.kernel.service.ResourceLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
@@ -72,9 +78,7 @@ import com.liferay.portal.kernel.util.PropsValues;
 import com.liferay.portal.kernel.util.SetUtil;
 import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.kernel.util.Validator;
-import com.liferay.portal.security.key.KeyReference;
 import com.liferay.portal.security.key.KeyReferenceUtil;
-import com.liferay.portal.security.key.secret.Secret;
 import com.liferay.portal.security.key.secret.SecretManager;
 import com.liferay.portal.security.key.secret.SecretResolver;
 
@@ -82,6 +86,10 @@ import java.awt.image.RenderedImage;
 
 import java.io.IOException;
 import java.io.InputStream;
+
+import java.nio.charset.StandardCharsets;
+
+import java.security.MessageDigest;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -95,6 +103,9 @@ import java.util.function.Consumer;
 
 import org.apache.cxf.rs.security.oauth2.utils.OAuthConstants;
 
+import org.osgi.framework.InvalidSyntaxException;
+import org.osgi.service.cm.Configuration;
+import org.osgi.service.cm.ConfigurationAdmin;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -358,9 +369,8 @@ public class OAuth2ApplicationLocalServiceImpl
 			rememberDevice, trustedApplication, builderConsumer,
 			serviceContext);
 
-		oAuth2Application.setExternalReferenceCode(externalReferenceCode);
-
-		return oAuth2ApplicationPersistence.update(oAuth2Application);
+		return _updateExternalReferenceCode(
+			clientSecret, externalReferenceCode, oAuth2Application);
 	}
 
 	@Override
@@ -411,9 +421,8 @@ public class OAuth2ApplicationLocalServiceImpl
 			rememberDevice, scopeAliasesList, trustedApplication,
 			serviceContext);
 
-		oAuth2Application.setExternalReferenceCode(externalReferenceCode);
-
-		return oAuth2ApplicationPersistence.update(oAuth2Application);
+		return _updateExternalReferenceCode(
+			clientSecret, externalReferenceCode, oAuth2Application);
 	}
 
 	@Override
@@ -555,6 +564,10 @@ public class OAuth2ApplicationLocalServiceImpl
 	@Override
 	public String getPlaintextClientSecret(OAuth2Application oAuth2Application)
 		throws PortalException {
+
+		if (_isEncryptedClientSecret(oAuth2Application.getClientSecret())) {
+			return null;
+		}
 
 		return _secretResolver.resolve(
 			oAuth2Application.getCompanyId(),
@@ -725,7 +738,9 @@ public class OAuth2ApplicationLocalServiceImpl
 		oAuth2Application.setRememberDevice(rememberDevice);
 		oAuth2Application.setTrustedApplication(trustedApplication);
 
-		_setClientSecret(clientSecret, oAuth2Application);
+		if (clientSecret != null) {
+			_setClientSecret(clientSecret, oAuth2Application);
+		}
 
 		return oAuth2ApplicationPersistence.update(oAuth2Application);
 	}
@@ -757,13 +772,76 @@ public class OAuth2ApplicationLocalServiceImpl
 		return oAuth2Application;
 	}
 
+	@Override
+	public boolean verifyClientSecret(
+			long companyId, String clientId, String clientSecret)
+		throws PortalException {
+
+		OAuth2Application oAuth2Application =
+			oAuth2ApplicationPersistence.fetchByC_C(companyId, clientId);
+
+		if ((oAuth2Application == null) || Validator.isBlank(clientSecret)) {
+			return false;
+		}
+
+		String currentEncryptedClientSecret =
+			oAuth2Application.getClientSecret();
+
+		if (_isEncryptedClientSecret(currentEncryptedClientSecret)) {
+			String encryptedClientSecret = PasswordEncryptorUtil.encrypt(
+				clientSecret, currentEncryptedClientSecret);
+
+			return MessageDigest.isEqual(
+				encryptedClientSecret.getBytes(StandardCharsets.UTF_8),
+				currentEncryptedClientSecret.getBytes(StandardCharsets.UTF_8));
+		}
+
+		String plaintextClientSecret = getPlaintextClientSecret(
+			oAuth2Application);
+
+		if ((plaintextClientSecret == null) ||
+			!MessageDigest.isEqual(
+				plaintextClientSecret.getBytes(StandardCharsets.UTF_8),
+				clientSecret.getBytes(StandardCharsets.UTF_8))) {
+
+			return false;
+		}
+
+		if (!_isClientSecretHashable(oAuth2Application)) {
+			return true;
+		}
+
+		if (FIPSModeValidator.isNotAllowedPassword(clientSecret)) {
+			if (_log.isWarnEnabled()) {
+				_log.warn(
+					StringBundler.concat(
+						"Client secret of OAuth 2 application ",
+						oAuth2Application.getOAuth2ApplicationId(),
+						" is shorter than ",
+						FIPSModeValidator.PASSWORDS_MIN_LENGTH,
+						" bytes and will not be encrypted"));
+			}
+
+			return true;
+		}
+
+		_setClientSecret(clientSecret, oAuth2Application);
+
+		oAuth2ApplicationPersistence.update(oAuth2Application);
+
+		return true;
+	}
+
 	@Activate
 	protected void activate() {
 		String ianaRegisteredSchemes = PropsUtil.get(
 			"iana.registered.uri.schemes");
 
-		if (!Validator.isBlank(ianaRegisteredSchemes)) {
-			_ianaRegisteredUriSchemes = new HashSet<>(
+		if (Validator.isBlank(ianaRegisteredSchemes)) {
+			_ianaRegisteredURISchemes = _defaultIANARegisteredURISchemes;
+		}
+		else {
+			_ianaRegisteredURISchemes = new HashSet<>(
 				Arrays.asList(StringUtil.split(ianaRegisteredSchemes)));
 		}
 	}
@@ -878,26 +956,108 @@ public class OAuth2ApplicationLocalServiceImpl
 			getOAuth2ApplicationScopeAliasesId();
 	}
 
+	private boolean _isClientSecretHashable(
+		OAuth2Application oAuth2Application) {
+
+		if (!PropsValues.FIPS_ENABLED ||
+			!Objects.equals(
+				oAuth2Application.getClientAuthenticationMethod(),
+				OAuthConstants.TOKEN_ENDPOINT_AUTH_POST) ||
+			Objects.equals(
+				oAuth2Application.getExternalReferenceCode(),
+				"ANALYTICS-CLOUD") ||
+			_isHeadlessServerClientExtension(oAuth2Application)) {
+
+			return false;
+		}
+
+		return true;
+	}
+
+	private boolean _isEncryptedClientSecret(String clientSecret) {
+		return StringUtil.startsWith(
+			clientSecret,
+			StringPool.OPEN_CURLY_BRACE + PasswordEncryptor.TYPE_PBKDF2);
+	}
+
+	private boolean _isHeadlessServerClientExtension(
+		OAuth2Application oAuth2Application) {
+
+		try {
+			String factoryPid =
+				OAuth2ProviderApplicationHeadlessServerConfiguration.class.
+					getName();
+
+			Configuration[] configurations =
+				_configurationAdmin.listConfigurations(
+					"(service.factoryPid=" + factoryPid + ")");
+
+			if (configurations == null) {
+				return false;
+			}
+
+			for (Configuration configuration : configurations) {
+				if (Objects.equals(
+						oAuth2Application.getExternalReferenceCode(),
+						ConfigurationFactoryUtil.getExternalReferenceCode(
+							factoryPid,
+							Collections.singletonList(
+								configuration.getPid())))) {
+
+					return true;
+				}
+			}
+		}
+		catch (InvalidSyntaxException | IOException exception) {
+			throw new SystemException(exception);
+		}
+
+		return false;
+	}
+
 	private void _setClientSecret(
 			String clientSecret, OAuth2Application oAuth2Application)
 		throws PortalException {
 
-		if (Validator.isNull(clientSecret) || !PropsValues.FIPS_ENABLED) {
-			oAuth2Application.setClientSecret(clientSecret);
+		if (Validator.isNotNull(clientSecret) &&
+			_isClientSecretHashable(oAuth2Application)) {
+
+			String originalClientSecret = oAuth2Application.getClientSecret();
+
+			if (KeyReferenceUtil.isKeyReference(originalClientSecret)) {
+				_secretManager.deleteSecret(
+					oAuth2Application.getCompanyId(),
+					KeyReferenceUtil.toKeyReference(originalClientSecret));
+			}
+
+			oAuth2Application.setClientSecret(
+				PasswordEncryptorUtil.encrypt(
+					_CLIENT_SECRET_ENCRYPTION_ALGORITHM, clientSecret, null));
 
 			return;
 		}
 
-		KeyReference keyReference = new KeyReference(
-			String.valueOf(oAuth2Application.getOAuth2ApplicationId()),
-			StringPool.STAR, KeyReference.Type.SECRET);
-
 		oAuth2Application.setClientSecret(
-			KeyReferenceUtil.toKeyReferenceString(keyReference));
+			_secretResolver.store(
+				oAuth2Application.getCompanyId(),
+				String.valueOf(oAuth2Application.getOAuth2ApplicationId()),
+				clientSecret));
+	}
 
-		try (Secret secret = new Secret(keyReference, clientSecret)) {
-			_secretManager.putSecret(oAuth2Application.getCompanyId(), secret);
+	private OAuth2Application _updateExternalReferenceCode(
+			String clientSecret, String externalReferenceCode,
+			OAuth2Application oAuth2Application)
+		throws PortalException {
+
+		oAuth2Application.setExternalReferenceCode(externalReferenceCode);
+
+		if (_isEncryptedClientSecret(oAuth2Application.getClientSecret()) &&
+			!_isClientSecretHashable(oAuth2Application)) {
+
+			_setClientSecret(clientSecret, oAuth2Application);
 		}
+
+		return oAuth2ApplicationPersistence.update(oAuth2Application);
 	}
 
 	private void _validate(
@@ -927,6 +1087,16 @@ public class OAuth2ApplicationLocalServiceImpl
 					"prefix");
 		}
 
+		if (Validator.isNotNull(clientSecret) &&
+			FIPSModeValidator.isNotAllowedPassword(clientSecret)) {
+
+			throw new PortalException(
+				StringBundler.concat(
+					"Client secret must be at least ",
+					FIPSModeValidator.PASSWORDS_MIN_LENGTH,
+					" bytes in FIPS mode"));
+		}
+
 		if (clientAuthenticationMethod.equals(
 				OAuthConstants.TOKEN_ENDPOINT_AUTH_NONE)) {
 
@@ -949,6 +1119,20 @@ public class OAuth2ApplicationLocalServiceImpl
 				if (!grantType.isSupportsConfidentialClients()) {
 					throw new OAuth2ApplicationClientGrantTypeException(
 						grantType.name());
+				}
+			}
+
+			if ((clientSecret == null) && (oAuth2ApplicationId > 0)) {
+				OAuth2Application oAuth2Application =
+					oAuth2ApplicationPersistence.findByPrimaryKey(
+						oAuth2ApplicationId);
+
+				clientSecret = oAuth2Application.getClientSecret();
+
+				if (clientAuthenticationMethod.equals("client_secret_jwt") &&
+					_isEncryptedClientSecret(clientSecret)) {
+
+					clientSecret = null;
 				}
 			}
 
@@ -1058,7 +1242,7 @@ public class OAuth2ApplicationLocalServiceImpl
 					scheme, OAuth2RedirectURIInterpolator.TOKEN_PROTOCOL) &&
 				!Objects.equals(scheme, Http.HTTP) &&
 				!Objects.equals(scheme, Http.HTTPS) &&
-				_ianaRegisteredUriSchemes.contains(scheme)) {
+				_ianaRegisteredURISchemes.contains(scheme)) {
 
 				throw new OAuth2ApplicationHomePageURLSchemeException(
 					redirectURI);
@@ -1084,62 +1268,74 @@ public class OAuth2ApplicationLocalServiceImpl
 		}
 	}
 
+	private static final String _CLIENT_SECRET_ENCRYPTION_ALGORITHM =
+		"PBKDF2WithHmacSHA256/256/600000";
+
 	private static final Log _log = LogFactoryUtil.getLog(
 		OAuth2ApplicationLocalServiceImpl.class);
 
-	private static Set<String> _ianaRegisteredUriSchemes = SetUtil.fromArray(
-		"aaa", "aaas", "about", "acap", "acct", "acr", "adiumxtra", "afp",
-		"afs", "aim", "appdata", "apt", "attachment", "aw", "barion", "beshare",
-		"bitcoin", "blob", "bolo", "browserext", "callto", "cap", "chrome",
-		"chrome-extension", "cid", "coap", "coap+tcp", "coap+ws", "coaps",
-		"coaps+tcp", "coaps+ws", "com-eventbrite-attendee", "content", "conti",
-		"crid", "cvs", "data", "dav", "diaspora", "dict", "dis",
-		"dlna-playcontainer", "dlna-playsingle", "dns", "dntp", "dtn", "dvb",
-		"ed2k", "example", "facetime", "fax", "feed", "feedready", "file",
-		"filesystem", "finger", "fish", "ftp", "geo", "gg", "git",
-		"gizmoproject", "go", "gopher", "graph", "gtalk", "h323", "ham", "hcp",
-		"http", "https", "hxxp", "hxxps", "hydrazone", "iax", "icap", "icon",
-		"im", "imap", "info", "iotdisco", "ipn", "ipp", "ipps", "irc", "irc6",
-		"ircs", "iris", "iris.beep", "iris.lwz", "iris.xpc", "iris.xpcs",
-		"isostore", "itms", "jabber", "jar", "jms", "keyparc", "lastfm", "ldap",
-		"ldaps", "lvlt", "magnet", "mailserver", "mailto", "maps", "market",
-		"message", "mid", "mms", "modem", "mongodb", "moz", "ms-access",
-		"ms-browser-extension", "ms-drive-to", "ms-enrollment", "ms-excel",
-		"ms-gamebarservices", "ms-gamingoverlay", "ms-getoffice", "ms-help",
-		"ms-infopath", "ms-inputapp", "ms-lockscreencomponent-config",
-		"ms-media-stream-id", "ms-mixedrealitycapture", "ms-officeapp",
-		"ms-people", "ms-project", "ms-powerpoint", "ms-publisher",
-		"ms-restoretabcompanion", "ms-search-repair",
-		"ms-secondary-screen-controller", "ms-secondary-screen-setup",
-		"ms-settings", "ms-settings-airplanemode", "ms-settings-bluetooth",
-		"ms-settings-camera", "ms-settings-cellular",
-		"ms-settings-cloudstorage", "ms-settings-connectabledevices",
-		"ms-settings-displays-topology", "ms-settings-emailandaccounts",
-		"ms-settings-language", "ms-settings-location", "ms-settings-lock",
-		"ms-settings-nfctransactions", "ms-settings-notifications",
-		"ms-settings-power", "ms-settings-privacy", "ms-settings-proximity",
-		"ms-settings-screenrotation", "ms-settings-wifi",
-		"ms-settings-workplace", "ms-spd", "ms-sttoverlay", "ms-transit-to",
-		"ms-useractivityset", "ms-virtualtouchpad", "ms-visio", "ms-walk-to",
-		"ms-whiteboard", "ms-whiteboard-cmd", "ms-word", "msnim", "msrp",
-		"msrps", "mtqp", "mumble", "mupdate", "mvn", "news", "nfs", "ni", "nih",
-		"nntp", "notes", "ocf", "oid", "onenote", "onenote-cmd",
-		"opaquelocktoken", "pack", "palm", "paparazzi", "pkcs11", "platform",
-		"pop", "pres", "prospero", "proxy", "pwid", "psyc", "qb", "query",
-		"redis", "rediss", "reload", "res", "resource", "rmi", "rsync", "rtmfp",
-		"rtmp", "rtsp", "rtsps", "rtspu", "secondlife", "service", "session",
-		"sftp", "sgn", "shttp", "sieve", "sip", "sips", "skype", "smb", "sms",
-		"smtp", "snews", "snmp", "soap.beep", "soap.beeps", "soldat", "spiffe",
-		"spotify", "ssh", "steam", "stun", "stuns", "submit", "svn", "tag",
-		"teamspeak", "tel", "teliaeid", "telnet", "tftp", "things",
-		"thismessage", "tip", "tn3270", "tool", "turn", "turns", "tv", "udp",
-		"unreal", "urn", "ut2004", "v-event", "vemmi", "ventrilo", "videotex",
-		"vnc", "view-source", "wais", "webcal", "wpid", "ws", "wss", "wtai",
-		"wyciwyg", "xcon", "xcon-userid", "xfire", "xmlrpc.beep",
-		"xmlrpc.beeps", "xmpp", "xri", "ymsgr", "z39.50", "z39.50r", "z39.50s");
+	private static final Set<String> _defaultIANARegisteredURISchemes =
+		SetUtil.fromArray(
+			"aaa", "aaas", "about", "acap", "acct", "acr", "adiumxtra", "afp",
+			"afs", "aim", "appdata", "apt", "attachment", "aw", "barion",
+			"beshare", "bitcoin", "blob", "bolo", "browserext", "callto", "cap",
+			"chrome", "chrome-extension", "cid", "coap", "coap+tcp", "coap+ws",
+			"coaps", "coaps+tcp", "coaps+ws", "com-eventbrite-attendee",
+			"content", "conti", "crid", "cvs", "data", "dav", "diaspora",
+			"dict", "dis", "dlna-playcontainer", "dlna-playsingle", "dns",
+			"dntp", "dtn", "dvb", "ed2k", "example", "facetime", "fax", "feed",
+			"feedready", "file", "filesystem", "finger", "fish", "ftp", "geo",
+			"gg", "git", "gizmoproject", "go", "gopher", "graph", "gtalk",
+			"h323", "ham", "hcp", "http", "https", "hxxp", "hxxps", "hydrazone",
+			"iax", "icap", "icon", "im", "imap", "info", "iotdisco", "ipn",
+			"ipp", "ipps", "irc", "irc6", "ircs", "iris", "iris.beep",
+			"iris.lwz", "iris.xpc", "iris.xpcs", "isostore", "itms", "jabber",
+			"jar", "jms", "keyparc", "lastfm", "ldap", "ldaps", "lvlt",
+			"magnet", "mailserver", "mailto", "maps", "market", "message",
+			"mid", "mms", "modem", "mongodb", "moz", "ms-access",
+			"ms-browser-extension", "ms-drive-to", "ms-enrollment", "ms-excel",
+			"ms-gamebarservices", "ms-gamingoverlay", "ms-getoffice", "ms-help",
+			"ms-infopath", "ms-inputapp", "ms-lockscreencomponent-config",
+			"ms-media-stream-id", "ms-mixedrealitycapture", "ms-officeapp",
+			"ms-people", "ms-project", "ms-powerpoint", "ms-publisher",
+			"ms-restoretabcompanion", "ms-search-repair",
+			"ms-secondary-screen-controller", "ms-secondary-screen-setup",
+			"ms-settings", "ms-settings-airplanemode", "ms-settings-bluetooth",
+			"ms-settings-camera", "ms-settings-cellular",
+			"ms-settings-cloudstorage", "ms-settings-connectabledevices",
+			"ms-settings-displays-topology", "ms-settings-emailandaccounts",
+			"ms-settings-language", "ms-settings-location", "ms-settings-lock",
+			"ms-settings-nfctransactions", "ms-settings-notifications",
+			"ms-settings-power", "ms-settings-privacy", "ms-settings-proximity",
+			"ms-settings-screenrotation", "ms-settings-wifi",
+			"ms-settings-workplace", "ms-spd", "ms-sttoverlay", "ms-transit-to",
+			"ms-useractivityset", "ms-virtualtouchpad", "ms-visio",
+			"ms-walk-to", "ms-whiteboard", "ms-whiteboard-cmd", "ms-word",
+			"msnim", "msrp", "msrps", "mtqp", "mumble", "mupdate", "mvn",
+			"news", "nfs", "ni", "nih", "nntp", "notes", "ocf", "oid",
+			"onenote", "onenote-cmd", "opaquelocktoken", "pack", "palm",
+			"paparazzi", "pkcs11", "platform", "pop", "pres", "prospero",
+			"proxy", "pwid", "psyc", "qb", "query", "redis", "rediss", "reload",
+			"res", "resource", "rmi", "rsync", "rtmfp", "rtmp", "rtsp", "rtsps",
+			"rtspu", "secondlife", "service", "session", "sftp", "sgn", "shttp",
+			"sieve", "sip", "sips", "skype", "smb", "sms", "smtp", "snews",
+			"snmp", "soap.beep", "soap.beeps", "soldat", "spiffe", "spotify",
+			"ssh", "steam", "stun", "stuns", "submit", "svn", "tag",
+			"teamspeak", "tel", "teliaeid", "telnet", "tftp", "things",
+			"thismessage", "tip", "tn3270", "tool", "turn", "turns", "tv",
+			"udp", "unreal", "urn", "ut2004", "v-event", "vemmi", "ventrilo",
+			"videotex", "vnc", "view-source", "wais", "webcal", "wpid", "ws",
+			"wss", "wtai", "wyciwyg", "xcon", "xcon-userid", "xfire",
+			"xmlrpc.beep", "xmlrpc.beeps", "xmpp", "xri", "ymsgr", "z39.50",
+			"z39.50r", "z39.50s");
+
+	@Reference
+	private ConfigurationAdmin _configurationAdmin;
 
 	@Reference
 	private GroupLocalService _groupLocalService;
+
+	private Set<String> _ianaRegisteredURISchemes;
 
 	@Reference
 	private OAuth2ApplicationScopeAliasesLocalService

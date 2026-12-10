@@ -10,7 +10,10 @@ import {fetch} from 'frontend-js-web';
 import React, {useCallback, useState} from 'react';
 
 import useRefreshOnFDSDisplayUpdated from '../../common/hooks/useRefreshOnFDSDisplayUpdated';
-import {CMSSiteInitializerFDSNames} from '../../common/utils/constants';
+import {
+	CMSSiteInitializerFDSNames,
+	FDS_FILTER_ID,
+} from '../../common/utils/constants';
 import QuickFilterButton from '../quick_filters/QuickFilterButton';
 import {
 	applyQuickFilterUpdates,
@@ -33,9 +36,17 @@ function getOverdueODataFilter() {
 }
 
 function fetchCount(apiURL: string, odataFilter: string): Promise<number> {
-	return fetch(
-		`${apiURL}&filter=${encodeURIComponent(odataFilter)}&pageSize=1`
-	)
+	const url = new URL(apiURL, window.location.origin);
+
+	const filter = url.searchParams.get('filter');
+
+	url.searchParams.set(
+		'filter',
+		filter ? `(${filter}) and (${odataFilter})` : odataFilter
+	);
+	url.searchParams.set('pageSize', '1');
+
+	return fetch(url.pathname + url.search)
 		.then((response) => {
 			if (!response.ok) {
 				throw new Error(`HTTP ${response.status}`);
@@ -52,7 +63,8 @@ export default function TasksQuickFilters({apiURL}: {apiURL: string}) {
 
 	const activeQuickFilter = getActiveQuickFilter(
 		tasksFDSState.filters,
-		TASK_QUICK_FILTER_UPDATES
+		TASK_QUICK_FILTER_UPDATES,
+		[FDS_FILTER_ID.SCOPE_GROUP_ID]
 	);
 
 	const [counts, setCounts] = useState<TaskCounts>({

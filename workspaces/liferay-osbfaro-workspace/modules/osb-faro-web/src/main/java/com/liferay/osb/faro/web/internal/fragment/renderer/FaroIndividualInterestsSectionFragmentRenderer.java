@@ -8,12 +8,8 @@ package com.liferay.osb.faro.web.internal.fragment.renderer;
 import com.liferay.fragment.renderer.FragmentRenderer;
 import com.liferay.frontend.taglib.clay.servlet.taglib.util.NavigationItemList;
 import com.liferay.osb.faro.web.internal.display.context.IndividualNavigationDisplayContext;
-import com.liferay.portal.kernel.util.HashMapBuilder;
-import com.liferay.portal.kernel.util.ParamUtil;
 
 import jakarta.servlet.http.HttpServletRequest;
-
-import java.util.Map;
 
 import org.osgi.service.component.annotations.Component;
 
@@ -30,8 +26,8 @@ public class FaroIndividualInterestsSectionFragmentRenderer
 	}
 
 	@Override
-	protected String getModule() {
-		return "{IndividualInterests} from osb-faro-web/individuals";
+	protected String getModule(HttpServletRequest httpServletRequest) {
+		return "{IndividualInterests} from osb-faro-web";
 	}
 
 	@Override
@@ -43,17 +39,6 @@ public class FaroIndividualInterestsSectionFragmentRenderer
 			new IndividualNavigationDisplayContext(httpServletRequest);
 
 		return individualNavigationDisplayContext.getNavigationItems();
-	}
-
-	@Override
-	protected Map<String, String> getParams(
-		HttpServletRequest httpServletRequest) {
-
-		return HashMapBuilder.putAll(
-			super.getParams(httpServletRequest)
-		).put(
-			"id", ParamUtil.getString(httpServletRequest, "id")
-		).build();
 	}
 
 }

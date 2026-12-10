@@ -8,15 +8,12 @@ import {
 } from 'lifecycle/utils/stageConfiguration';
 import {LIFECYCLE_STAGE_DEFAULT_MAX_DAYS} from 'lifecycle/utils/constants';
 import {ICatalogField} from 'shared/api/catalog';
-import {fireEvent, render, screen} from '@testing-library/react';
-import {MemoryRouter} from 'react-router-dom';
+import {fireEvent, render, screen} from 'test/render';
 
 jest.mock('shared/util/date', () => ({
 	...jest.requireActual('shared/util/date'),
 	getDateNow: () => jest.requireActual('moment').utc('2026-03-01'),
 }));
-
-jest.unmock('react-dom');
 
 const baseValue: IStageConfig = {
 	conditions: [createStageCondition()],
@@ -95,15 +92,13 @@ const renderPanel = (
 	props: Partial<React.ComponentProps<typeof StageConfigurationPanel>> = {}
 ) =>
 	render(
-		<MemoryRouter>
-			<StageConfigurationPanel
-				fields={mockFields}
-				lifecycleName="Growth and Retention Hub"
-				onChange={jest.fn()}
-				value={baseValue}
-				{...props}
-			/>
-		</MemoryRouter>
+		<StageConfigurationPanel
+			fields={mockFields}
+			lifecycleName="Growth and Retention Hub"
+			onChange={jest.fn()}
+			value={baseValue}
+			{...props}
+		/>
 	);
 
 describe('StageConfigurationPanel', () => {

@@ -18,6 +18,7 @@ import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.configuration.test.util.ConfigurationTestUtil;
+import com.liferay.portal.image.ImageToolUtil;
 import com.liferay.portal.kernel.dao.orm.QueryUtil;
 import com.liferay.portal.kernel.exception.DuplicateOrganizationException;
 import com.liferay.portal.kernel.exception.GroupFriendlyURLException;
@@ -60,12 +61,15 @@ import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.HashMapDictionaryBuilder;
 import com.liferay.portal.kernel.util.LinkedHashMapBuilder;
+import com.liferay.portal.kernel.util.OrderByComparator;
 import com.liferay.portal.kernel.util.Portal;
 import com.liferay.portal.kernel.workflow.WorkflowConstants;
 import com.liferay.portal.search.test.rule.SearchTestRule;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 import com.liferay.portal.vulcan.util.LocalizedMapUtil;
+
+import java.awt.image.BufferedImage;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -135,20 +139,16 @@ public class OrganizationLocalServiceTest {
 			_organizationLocalService.hasUserOrganization(
 				user.getUserId(), organization.getOrganizationId()));
 
-		BaseModelSearchResult<User> baseModelSearchResult =
-			_userLocalService.searchUsers(
-				user.getCompanyId(), null, WorkflowConstants.STATUS_APPROVED,
-				LinkedHashMapBuilder.<String, Object>put(
-					"usersOrgs", Long.valueOf(organization.getOrganizationId())
-				).build(),
-				QueryUtil.ALL_POS, QueryUtil.ALL_POS,
-				new Sort("userId", false));
-
-		Assert.assertEquals(1, baseModelSearchResult.getLength());
-
-		List<User> users = baseModelSearchResult.getBaseModels();
+		List<User> users = _userLocalService.search(
+			user.getCompanyId(), null, WorkflowConstants.STATUS_APPROVED,
+			LinkedHashMapBuilder.<String, Object>put(
+				"usersOrgs", Long.valueOf(organization.getOrganizationId())
+			).build(),
+			QueryUtil.ALL_POS, QueryUtil.ALL_POS,
+			(OrderByComparator<User>)null);
 
 		Assert.assertEquals(user, users.get(0));
+		Assert.assertEquals(users.toString(), 1, users.size());
 
 		_organizationLocalService.deleteUserOrganizationByEmailAddress(
 			user.getEmailAddress(), organization.getOrganizationId());
@@ -157,14 +157,15 @@ public class OrganizationLocalServiceTest {
 			_organizationLocalService.hasUserOrganization(
 				user.getUserId(), organization.getOrganizationId()));
 
-		baseModelSearchResult = _userLocalService.searchUsers(
+		users = _userLocalService.search(
 			user.getCompanyId(), null, WorkflowConstants.STATUS_APPROVED,
 			LinkedHashMapBuilder.<String, Object>put(
 				"usersOrgs", Long.valueOf(organization.getOrganizationId())
 			).build(),
-			QueryUtil.ALL_POS, QueryUtil.ALL_POS, new Sort("userId", false));
+			QueryUtil.ALL_POS, QueryUtil.ALL_POS,
+			(OrderByComparator<User>)null);
 
-		Assert.assertEquals(0, baseModelSearchResult.getLength());
+		Assert.assertEquals(users.toString(), 0, users.size());
 	}
 
 	@Test
@@ -269,6 +270,23 @@ public class OrganizationLocalServiceTest {
 
 		_assertSearchUser(
 			false, "inheritUsersGroups", group.getGroupId(), user);
+	}
+
+	@Test
+	public void testDeleteLogo() throws Exception {
+		Organization organization = OrganizationTestUtil.addOrganization();
+
+		_organizationLocalService.updateLogo(
+			organization.getOrganizationId(),
+			ImageToolUtil.getBytes(
+				new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png"));
+
+		_organizationLocalService.deleteLogo(organization.getOrganizationId());
+
+		organization = _organizationLocalService.getOrganization(
+			organization.getOrganizationId());
+
+		Assert.assertEquals(0, organization.getLogoId());
 	}
 
 	@Test
@@ -412,8 +430,9 @@ public class OrganizationLocalServiceTest {
 		List<Organization> organizations =
 			_organizationLocalService.getNoAssetOrganizations();
 
-		Assert.assertEquals(organizations.toString(), 1, organizations.size());
 		Assert.assertEquals(organization2, organizations.get(0));
+
+		Assert.assertEquals(organizations.toString(), 1, organizations.size());
 	}
 
 	@Test
@@ -580,14 +599,14 @@ public class OrganizationLocalServiceTest {
 		List<Organization> actualOrganizations =
 			baseModelSearchResult.getBaseModels();
 
-		Assert.assertEquals(
-			actualOrganizations.toString(), expectedOrganizations.size(),
-			actualOrganizations.size());
-
 		for (int i = 0; i < expectedOrganizations.size(); i++) {
 			Assert.assertEquals(
 				expectedOrganizations.get(i), actualOrganizations.get(i));
 		}
+
+		Assert.assertEquals(
+			actualOrganizations.toString(), expectedOrganizations.size(),
+			actualOrganizations.size());
 	}
 
 	private void _assertSearchUser(

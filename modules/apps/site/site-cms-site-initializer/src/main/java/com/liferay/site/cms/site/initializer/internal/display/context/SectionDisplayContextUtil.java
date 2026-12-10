@@ -23,6 +23,7 @@ import com.liferay.object.model.ObjectDefinition;
 import com.liferay.object.model.ObjectEntryFolder;
 import com.liferay.object.service.ObjectDefinitionService;
 import com.liferay.object.service.ObjectEntryFolderLocalServiceUtil;
+import com.liferay.osgi.service.tracker.collections.list.ServiceTrackerList;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.petra.string.StringUtil;
@@ -71,6 +72,7 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -192,14 +194,18 @@ public class SectionDisplayContextUtil {
 			}
 		}
 
+		List<Long> depotEntryGroupIds =
+			DepotEntryLocalServiceUtil.getDepotEntryGroupIds(
+				themeDisplay.getCompanyId(), themeDisplay.getUserId(),
+				DepotConstants.TYPE_SPACE);
+
+		if (ListUtil.isEmpty(depotEntryGroupIds)) {
+			depotEntryGroupIds = Collections.singletonList(-1L);
+		}
+
 		return StringBundler.concat(
 			filterString, " and groupIds/any(g:g in (",
-			StringUtil.merge(
-				DepotEntryLocalServiceUtil.getDepotEntryGroupIds(
-					themeDisplay.getCompanyId(), themeDisplay.getUserId(),
-					DepotConstants.TYPE_SPACE),
-				StringPool.COMMA),
-			"))");
+			StringUtil.merge(depotEntryGroupIds, StringPool.COMMA), "))");
 	}
 
 	public static String appendStatus(String filterString) {
@@ -221,7 +227,7 @@ public class SectionDisplayContextUtil {
 			httpServletRequest.getAttribute(InfoDisplayWebKeys.INFO_ITEM),
 			rootObjectEntryFolderExternalReferenceCode);
 
-		StringBundler sb = new StringBundler(14);
+		StringBundler sb = new StringBundler(15);
 
 		sb.append("emptySearch=true&filter=");
 
@@ -246,13 +252,14 @@ public class SectionDisplayContextUtil {
 			sb.append(filterString);
 		}
 
-		sb.append("&nestedFields=embedded,embeddedTaxonomyCategory,");
+		sb.append("&nestedFields=embedded,embedded.images,");
+		sb.append("embeddedTaxonomyCategory,");
 		sb.append("file.metadata,file.previewURL,file.thumbnailURL,");
 		sb.append("modifiedBy,numberOfObjectEntries,");
 		sb.append("numberOfObjectEntryFolders,");
 		sb.append("systemProperties.collaboratorBrief,");
 		sb.append("systemProperties.objectDefinitionBrief");
-		sb.append("&sort=dateModified:desc");
+		sb.append("&nestedFieldsDepth=2&sort=dateModified:desc");
 
 		return sb.toString();
 	}
@@ -320,6 +327,9 @@ public class SectionDisplayContextUtil {
 		List<FDSActionDropdownItem> fdsActionDropdownItems =
 			getFDSActionDropdownItems(httpServletRequest);
 
+		_addManagePermissionsFDSActionDropdownItem(
+			fdsActionDropdownItems, httpServletRequest);
+
 		addDownloadFDSActionDropdownItem(
 			fdsActionDropdownItems, httpServletRequest);
 		addEditImageFDSActionDropdownItem(
@@ -339,7 +349,8 @@ public class SectionDisplayContextUtil {
 	}
 
 	public static String getCMSSectionFilterString(
-		List<CMSSectionTypeContributor> cmsSectionTypeContributors) {
+		ServiceTrackerList<CMSSectionTypeContributor>
+			cmsSectionTypeContributors) {
 
 		StringBundler sb = new StringBundler();
 
@@ -445,7 +456,11 @@ public class SectionDisplayContextUtil {
 		List<FDSActionDropdownItem> fdsActionDropdownItems =
 			getFDSActionDropdownItems(httpServletRequest);
 
-		_addAddToLaunchAction(fdsActionDropdownItems, httpServletRequest);
+		_addManagePermissionsFDSActionDropdownItem(
+			fdsActionDropdownItems, httpServletRequest);
+
+		_addAddToLaunchFDSActionDropdownItem(
+			fdsActionDropdownItems, httpServletRequest);
 
 		addUpdateDatesFDSActionDropdownItem(
 			fdsActionDropdownItems, httpServletRequest);
@@ -632,7 +647,7 @@ public class SectionDisplayContextUtil {
 			(ThemeDisplay)httpServletRequest.getAttribute(
 				WebKeys.THEME_DISPLAY);
 
-		return ListUtil.fromArray(
+		return FDSActionDropdownItemList.of(
 			FDSActionDropdownItemBuilder.setHref(
 				StringBundler.concat(
 					themeDisplay.getPathFriendlyURLPublic(),
@@ -759,6 +774,10 @@ public class SectionDisplayContextUtil {
 			).build(
 				"expire"
 			),
+			_getSubscribeFDSActionDropdownItem(
+				httpServletRequest, themeDisplay),
+			_getUnsubscribeFDSActionDropdownItem(
+				httpServletRequest, themeDisplay),
 			FDSActionDropdownItemBuilder.setHref(
 				StringBundler.concat(
 					themeDisplay.getPathFriendlyURLPublic(),
@@ -957,6 +976,9 @@ public class SectionDisplayContextUtil {
 		List<FDSActionDropdownItem> fdsActionDropdownItems =
 			getFDSActionDropdownItems(httpServletRequest);
 
+		_addManagePermissionsFDSActionDropdownItem(
+			fdsActionDropdownItems, httpServletRequest);
+
 		addDownloadFDSActionDropdownItem(
 			fdsActionDropdownItems, httpServletRequest);
 
@@ -1130,7 +1152,7 @@ public class SectionDisplayContextUtil {
 			));
 	}
 
-	private static void _addAddToLaunchAction(
+	private static void _addAddToLaunchFDSActionDropdownItem(
 		List<FDSActionDropdownItem> fdsActionDropdownItems,
 		HttpServletRequest httpServletRequest) {
 
@@ -1210,6 +1232,41 @@ public class SectionDisplayContextUtil {
 		}
 
 		fdsActionDropdownItems.add(fdsActionDropdownItem);
+	}
+
+	private static void _addManagePermissionsFDSActionDropdownItem(
+		List<FDSActionDropdownItem> fdsActionDropdownItems,
+		HttpServletRequest httpServletRequest) {
+
+		ThemeDisplay themeDisplay =
+			(ThemeDisplay)httpServletRequest.getAttribute(
+				WebKeys.THEME_DISPLAY);
+
+		if (!FeatureFlagManagerUtil.isEnabled(
+				themeDisplay.getCompanyId(), "LPD-114063")) {
+
+			return;
+		}
+
+		_addFDSActionDropdownItem(
+			FDSActionDropdownItemBuilder.setHref(
+				StringBundler.concat(
+					themeDisplay.getPathFriendlyURLPublic(),
+					GroupConstants.CMS_FRIENDLY_URL,
+					"/permissions?className={entryClassName}&classPK=",
+					"{embedded.id}&redirect=", themeDisplay.getURLCurrent())
+			).setIcon(
+				"password-policies"
+			).setLabel(
+				LanguageUtil.get(httpServletRequest, "manage-permissions")
+			).setMethod(
+				"get"
+			).setPermissionKey(
+				"permissions"
+			).build(
+				"manage-permissions"
+			),
+			fdsActionDropdownItems, "share");
 	}
 
 	private static void _addPermissionsBulkActions(
@@ -1630,6 +1687,58 @@ public class SectionDisplayContextUtil {
 		}
 
 		return new String[] {rootObjectEntryFolderExternalReferenceCode};
+	}
+
+	private static FDSActionDropdownItem _getSubscribeFDSActionDropdownItem(
+		HttpServletRequest httpServletRequest, ThemeDisplay themeDisplay) {
+
+		if (!FeatureFlagManagerUtil.isEnabled(
+				themeDisplay.getCompanyId(), "LPD-103654")) {
+
+			return null;
+		}
+
+		return FDSActionDropdownItemBuilder.setHref(
+			"{actions.subscribe.href}"
+		).setIcon(
+			"bell-on"
+		).setLabel(
+			LanguageUtil.get(httpServletRequest, "subscribe")
+		).setMethod(
+			"post"
+		).setPermissionKey(
+			"subscribe"
+		).setTarget(
+			"headless"
+		).build(
+			"subscribe"
+		);
+	}
+
+	private static FDSActionDropdownItem _getUnsubscribeFDSActionDropdownItem(
+		HttpServletRequest httpServletRequest, ThemeDisplay themeDisplay) {
+
+		if (!FeatureFlagManagerUtil.isEnabled(
+				themeDisplay.getCompanyId(), "LPD-103654")) {
+
+			return null;
+		}
+
+		return FDSActionDropdownItemBuilder.setHref(
+			"{actions.unsubscribe.href}"
+		).setIcon(
+			"bell-off"
+		).setLabel(
+			LanguageUtil.get(httpServletRequest, "unsubscribe")
+		).setMethod(
+			"post"
+		).setPermissionKey(
+			"unsubscribe"
+		).setTarget(
+			"headless"
+		).build(
+			"unsubscribe"
+		);
 	}
 
 	private static final String _CMS_CONTENT_FILTER_STRING =

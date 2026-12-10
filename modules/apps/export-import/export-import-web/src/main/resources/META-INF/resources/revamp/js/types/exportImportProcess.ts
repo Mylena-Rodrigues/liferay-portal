@@ -64,6 +64,8 @@ export interface ImportProcessRequest {
 	comments?: boolean;
 	dataStrategy?: DataStrategy;
 	deletions?: boolean;
+	importPreviewId?: number;
+	importUploadId?: string;
 	name?: string;
 	permissions?: boolean;
 	portletDataHandlers?: PortletDataHandler[];

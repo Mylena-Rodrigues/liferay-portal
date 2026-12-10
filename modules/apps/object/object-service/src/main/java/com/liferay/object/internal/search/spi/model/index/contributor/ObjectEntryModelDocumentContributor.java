@@ -305,12 +305,18 @@ public class ObjectEntryModelDocumentContributor
 			Map<String, Serializable> locationMap =
 				(Map<String, Serializable>)fieldValue;
 
+			String address = MapUtil.getString(locationMap, "address");
+
+			if (Validator.isNull(address)) {
+				return;
+			}
+
 			document.addGeoLocation(
 				fieldName + "_geolocation",
 				MapUtil.getDouble(locationMap, "latitude"),
 				MapUtil.getDouble(locationMap, "longitude"));
 
-			fieldValue = MapUtil.getString(locationMap, "address");
+			fieldValue = address;
 		}
 		else if (StringUtil.equals(
 					objectField.getBusinessType(),
@@ -613,12 +619,18 @@ public class ObjectEntryModelDocumentContributor
 
 			document.addDate("cmpDueDate", (Timestamp)values.get("dueDate"));
 			document.addKeyword(
+				"cmpParentTaskId",
+				MapUtil.getLong(values, "r_cmpTaskToCMPTasks_c_cmpTaskId"));
+			document.addKeyword(
 				"cmpProjectManagerUserId",
 				MapUtil.getLong(values, "r_userToCMPProjectManager_userId"));
 			document.addKeyword(
 				"cmpProjectSponsorUserId",
 				MapUtil.getLong(values, "r_userToCMPProjectSponsor_userId"));
 			document.addKeyword("cmpState", MapUtil.getString(values, "state"));
+			document.addKeyword(
+				"cmpSubtask",
+				MapUtil.getLong(values, "r_cmpTaskToCMPTasks_c_cmpTaskId") > 0);
 			document.addKeyword(
 				"cmpTaskCMPProjectId",
 				MapUtil.getLong(

@@ -26,8 +26,8 @@ public class FaroSitesSectionFragmentRenderer
 	}
 
 	@Override
-	protected String getModule() {
-		return "{Sites} from osb-faro-web/sites";
+	protected String getModule(HttpServletRequest httpServletRequest) {
+		return "{Sites} from osb-faro-web";
 	}
 
 	@Override

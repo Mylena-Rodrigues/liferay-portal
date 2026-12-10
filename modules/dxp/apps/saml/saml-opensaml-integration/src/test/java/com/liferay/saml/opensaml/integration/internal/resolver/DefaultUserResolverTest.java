@@ -28,6 +28,7 @@ import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.util.PrefsProps;
 import com.liferay.portal.kernel.util.PropertiesUtil;
 import com.liferay.portal.kernel.util.PropsKeys;
+import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.kernel.util.Validator;
 import com.liferay.portal.language.LanguageImpl;
 import com.liferay.portal.model.impl.UserGroupImpl;
@@ -39,7 +40,6 @@ import com.liferay.saml.opensaml.integration.field.expression.resolver.registry.
 import com.liferay.saml.opensaml.integration.internal.BaseSamlTestCase;
 import com.liferay.saml.opensaml.integration.internal.field.expression.handler.DefaultUserFieldExpressionHandler;
 import com.liferay.saml.opensaml.integration.internal.field.expression.handler.MembershipsUserFieldExpressionHandler;
-import com.liferay.saml.opensaml.integration.internal.processor.factory.UserProcessorFactoryImpl;
 import com.liferay.saml.opensaml.integration.internal.util.OpenSamlUtil;
 import com.liferay.saml.opensaml.integration.internal.util.SamlProvisioningUtil;
 import com.liferay.saml.opensaml.integration.resolver.UserResolver;
@@ -149,9 +149,6 @@ public class DefaultUserResolverTest extends BaseSamlTestCase {
 				_testUserFieldExpressionResolver));
 		ReflectionTestUtil.setFieldValue(
 			_defaultUserResolver, "_userLocalService", _userLocalService);
-		ReflectionTestUtil.setFieldValue(
-			_defaultUserResolver, "_userProcessorFactory",
-			new UserProcessorFactoryImpl());
 	}
 
 	@After
@@ -371,6 +368,7 @@ public class DefaultUserResolverTest extends BaseSamlTestCase {
 	@Test
 	public void testResolveUser() throws Exception {
 		_testResolveUserWhenEmailAddressAttributeIsMissing();
+		_testResolveUserWhenEmailAddressAttributeIsUppercase();
 		_testResolveUserWhenUserEmailAddressVerifiedIsFalse();
 		_testResolveUserWhenUserEmailAddressVerifiedIsTrue();
 	}
@@ -483,8 +481,6 @@ public class DefaultUserResolverTest extends BaseSamlTestCase {
 		List<UserGroup> userGroups = _userGroupLocalService.getUserUserGroups(
 			user.getUserId());
 
-		Assert.assertEquals(userGroups.toString(), 2, userGroups.size());
-
 		UserGroup userGroup = userGroups.get(0);
 
 		Assert.assertEquals(_USER_GROUP_NAME_EXISTING, userGroup.getName());
@@ -492,6 +488,8 @@ public class DefaultUserResolverTest extends BaseSamlTestCase {
 		userGroup = userGroups.get(1);
 
 		Assert.assertEquals(_USER_GROUP_NAME_NEW, userGroup.getName());
+
+		Assert.assertEquals(userGroups.toString(), 2, userGroups.size());
 	}
 
 	private User _createBlankUser() {
@@ -1130,6 +1128,41 @@ public class DefaultUserResolverTest extends BaseSamlTestCase {
 			_userLocalService, Mockito.never()
 		).updateEmailAddressVerified(
 			Mockito.anyLong(), Mockito.anyBoolean()
+		);
+	}
+
+	private void _testResolveUserWhenEmailAddressAttributeIsUppercase()
+		throws Exception {
+
+		User user = _initMatchingUserHandling();
+
+		Mockito.when(
+			_userLocalService.getUserById(Mockito.any(Long.class))
+		).thenReturn(
+			(User)user.clone()
+		);
+
+		_initMessageContext(
+			false, true, NameIDType.UNSPECIFIED, _SAML_NAME_IDENTIFIER_VALUE);
+
+		_attributes.add(
+			OpenSamlUtil.buildAttribute(
+				"emailAddress",
+				StringUtil.toUpperCase(
+					_SUBJECT_NAME_IDENTIFIER_EMAIL_ADDRESS)));
+
+		_testUserFieldExpressionResolver.setUserFieldExpression("screenName");
+
+		Assert.assertNotNull(
+			_defaultUserResolver.resolveUser(
+				new UserResolverSAMLContextImpl(_messageContext),
+				new ServiceContext()));
+
+		Mockito.verify(
+			_userLocalService, Mockito.never()
+		).updateEmailAddress(
+			Mockito.anyLong(), Mockito.anyString(), Mockito.anyString(),
+			Mockito.anyString()
 		);
 	}
 

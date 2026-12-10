@@ -21,11 +21,11 @@ import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.model.ClassName;
 import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.module.util.BundleUtil;
-import com.liferay.portal.kernel.module.util.SystemBundleUtil;
 import com.liferay.portal.kernel.security.auth.CompanyThreadLocal;
 import com.liferay.portal.kernel.service.ClassNameLocalService;
 import com.liferay.portal.kernel.service.CompanyLocalService;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
+import com.liferay.portal.kernel.test.util.BundleContextTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.test.log.LogCapture;
 import com.liferay.portal.test.rule.Inject;
@@ -58,7 +58,8 @@ public class ClassNamePostUpgradeDataCleanupProcessTest
 		Assume.assumeFalse(CompanyThreadLocal.isDefaultCompany());
 
 		Bundle bundle = BundleUtil.getBundle(
-			SystemBundleUtil.getBundleContext(),
+			BundleContextTestUtil.getBundleContext(
+				ClassNamePostUpgradeDataCleanupProcessTest.class),
 			"com.liferay.data.cleanup.impl");
 
 		DCLSingleton<Map<String, List<Bundle>>> dclSingleton =
@@ -187,10 +188,9 @@ public class ClassNamePostUpgradeDataCleanupProcessTest
 				}
 			},
 			() -> {
-				ClassName className = _classNameLocalService.fetchClassName(
-					classNameValue);
+				if (_classNameLocalService.fetchClassName(classNameValue) ==
+						null) {
 
-				if (className.getClassNameId() == 0) {
 					classNameAtomicReference.set(
 						_classNameLocalService.addClassName(classNameValue));
 				}
@@ -273,10 +273,8 @@ public class ClassNamePostUpgradeDataCleanupProcessTest
 							"\" is not defined in any deployed module and is ",
 							"not in use")));
 
-				ClassName className = _classNameLocalService.fetchClassName(
-					classNameValue);
-
-				Assert.assertEquals(StringPool.BLANK, className.getValue());
+				Assert.assertNull(
+					_classNameLocalService.fetchClassName(classNameValue));
 			},
 			() -> {
 				if (classNameAtomicReference.get() != null) {
@@ -358,10 +356,8 @@ public class ClassNamePostUpgradeDataCleanupProcessTest
 							"\" is not defined in any deployed module and is ",
 							"not in use")));
 
-				ClassName className = _classNameLocalService.fetchClassName(
-					classNameValue);
-
-				Assert.assertEquals(StringPool.BLANK, className.getValue());
+				Assert.assertNull(
+					_classNameLocalService.fetchClassName(classNameValue));
 			},
 			() -> {
 				if (classNameAtomicReference.get() != null) {
@@ -397,10 +393,8 @@ public class ClassNamePostUpgradeDataCleanupProcessTest
 							"\" is not defined in any deployed module and is ",
 							"not in use")));
 
-				ClassName className = _classNameLocalService.fetchClassName(
-					classNameValue);
-
-				Assert.assertEquals(StringPool.BLANK, className.getValue());
+				Assert.assertNull(
+					_classNameLocalService.fetchClassName(classNameValue));
 			},
 			() -> {
 				if (classNameAtomicReference.get() != null) {
@@ -483,10 +477,8 @@ public class ClassNamePostUpgradeDataCleanupProcessTest
 							"\" is not defined in any deployed module and is ",
 							"not in use")));
 
-				ClassName className = _classNameLocalService.fetchClassName(
-					classNameValue);
-
-				Assert.assertEquals(StringPool.BLANK, className.getValue());
+				Assert.assertNull(
+					_classNameLocalService.fetchClassName(classNameValue));
 			},
 			() -> {
 				if (classNameAtomicReference.get() != null) {
@@ -564,12 +556,16 @@ public class ClassNamePostUpgradeDataCleanupProcessTest
 				Bundle bundle = bundleAtomicReference.get();
 
 				if (bundle != null) {
-					installBundle(bundle, SystemBundleUtil.getBundleContext());
+					installBundle(
+						bundle,
+						BundleContextTestUtil.getBundleContext(
+							ClassNamePostUpgradeDataCleanupProcessTest.class));
 				}
 			},
 			() -> bundleAtomicReference.set(
 				uninstallBundle(
-					SystemBundleUtil.getBundleContext(),
+					BundleContextTestUtil.getBundleContext(
+						ClassNamePostUpgradeDataCleanupProcessTest.class),
 					"com.liferay.dynamic.data.mapping.service")));
 	}
 

@@ -11,6 +11,7 @@ import {
 	replaceTokens,
 } from '@liferay/frontend-data-set-web';
 import {getCMSItemSelectorGroupedFilters} from '@liferay/frontend-js-item-selector-web';
+import {openAddToLaunchModal} from '@liferay/launch-web';
 import {sub} from 'frontend-js-web';
 import React from 'react';
 
@@ -32,6 +33,7 @@ import {
 import {getAssetTitle} from '../../common/utils/getAssetTitle';
 import {getFormattedLabel} from '../../common/utils/getFormattedText';
 import {getScopeExternalReferenceCode} from '../../common/utils/getScopeExternalReferenceCode';
+import {isSpaceMember} from '../../common/utils/isSpaceMember';
 import {openBulkActionConfirmationModal} from '../../common/utils/openBulkActionConfirmationModal';
 import {openCMSModal} from '../../common/utils/openCMSModal';
 import refreshOnContentChanged from '../../common/utils/refreshOnContentChanged';
@@ -118,6 +120,7 @@ export type AdditionalProps = {
 	objectDefinitionIcons: Record<string, string>;
 	objectEntryFolderExternalReferenceCode: string;
 	parentObjectEntryFolderExternalReferenceCode: string;
+	projectGroupExternalReferenceCode?: string;
 	redirect: string;
 	rootObjectEntryFolderExternalReferenceCode: string;
 	showAdditionalItemInfo?: boolean;
@@ -288,9 +291,19 @@ export default function AssetsFDSPropsTransformer({
 				} as IInternalRenderer,
 				{
 					component: ({actions, itemData, options}) => {
+						const spaceMember = isSpaceMember({
+							assetLibraries: additionalProps.assetLibraries,
+							itemData,
+							projectGroupExternalReferenceCode:
+								additionalProps.projectGroupExternalReferenceCode,
+						});
+
+						// Pass no actions to non-members so the title renders
+						// as plain text instead of an edit or view link
+
 						const simpleActionLink = (
 							<SimpleActionLinkRenderer
-								actions={actions}
+								actions={spaceMember ? actions : []}
 								additionalProps={additionalProps}
 								itemData={itemData}
 								onViewClick={(item) => {
@@ -430,13 +443,30 @@ export default function AssetsFDSPropsTransformer({
 						isEditableImage(
 							item,
 							additionalProps.editableImageMIMETypes
-						),
+						) &&
+						isSpaceMember({
+							assetLibraries: additionalProps.assetLibraries,
+							itemData: item,
+							projectGroupExternalReferenceCode:
+								additionalProps.projectGroupExternalReferenceCode,
+						}),
 				};
 			}
-			else if (
-				action?.data?.id === 'actionLink' ||
-				action?.data?.id === 'update-dates-menu'
-			) {
+			else if (action?.data?.id === 'actionLink') {
+				return {
+					...action,
+					isVisible: (item: any) =>
+						item?.entryClassName !==
+							OBJECT_ENTRY_FOLDER_CLASS_NAME &&
+						isSpaceMember({
+							assetLibraries: additionalProps.assetLibraries,
+							itemData: item,
+							projectGroupExternalReferenceCode:
+								additionalProps.projectGroupExternalReferenceCode,
+						}),
+				};
+			}
+			else if (action?.data?.id === 'update-dates-menu') {
 				return {
 					...action,
 					isVisible: (item: any) =>
@@ -455,7 +485,13 @@ export default function AssetsFDSPropsTransformer({
 							item?.entryClassName !==
 								OBJECT_ENTRY_FOLDER_CLASS_NAME &&
 								!item?.embedded?.file
-						),
+						) &&
+						isSpaceMember({
+							assetLibraries: additionalProps.assetLibraries,
+							itemData: item,
+							projectGroupExternalReferenceCode:
+								additionalProps.projectGroupExternalReferenceCode,
+						}),
 				};
 			}
 			else if (action?.data?.id === 'view-content') {
@@ -466,7 +502,13 @@ export default function AssetsFDSPropsTransformer({
 							item?.entryClassName !==
 								OBJECT_ENTRY_FOLDER_CLASS_NAME &&
 								!item?.embedded?.file
-						),
+						) &&
+						isSpaceMember({
+							assetLibraries: additionalProps.assetLibraries,
+							itemData: item,
+							projectGroupExternalReferenceCode:
+								additionalProps.projectGroupExternalReferenceCode,
+						}),
 					target: 'event',
 				};
 			}
@@ -478,7 +520,13 @@ export default function AssetsFDSPropsTransformer({
 						Boolean(
 							item?.entryClassName !==
 								OBJECT_ENTRY_FOLDER_CLASS_NAME
-						),
+						) &&
+						isSpaceMember({
+							assetLibraries: additionalProps.assetLibraries,
+							itemData: item,
+							projectGroupExternalReferenceCode:
+								additionalProps.projectGroupExternalReferenceCode,
+						}),
 					target: 'event',
 				};
 			}
@@ -515,7 +563,7 @@ export default function AssetsFDSPropsTransformer({
 					return;
 				}
 
-				Liferay.fire('addToLaunch', {
+				openAddToLaunchModal({
 					className: OBJECT_ENTRY_CLASS_NAME,
 					classPK: itemData.embedded.id,
 					classVersion: String(
@@ -712,7 +760,14 @@ export default function AssetsFDSPropsTransformer({
 
 				const filteredItems = items.filter(
 					(item: any) =>
-						item?.entryClassName !== OBJECT_ENTRY_FOLDER_CLASS_NAME
+						item?.entryClassName !==
+							OBJECT_ENTRY_FOLDER_CLASS_NAME &&
+						isSpaceMember({
+							assetLibraries: additionalProps.assetLibraries,
+							itemData: item,
+							projectGroupExternalReferenceCode:
+								additionalProps.projectGroupExternalReferenceCode,
+						})
 				);
 
 				const currentItemPos = filteredItems.findIndex(

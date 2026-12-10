@@ -138,6 +138,7 @@ import com.liferay.petra.function.UnsafeBiFunction;
 import com.liferay.petra.function.UnsafeConsumer;
 import com.liferay.petra.function.UnsafeTriConsumer;
 import com.liferay.petra.function.UnsafeTriFunction;
+import com.liferay.petra.function.transform.TransformUtil;
 import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
@@ -291,6 +292,9 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TestName;
 import org.junit.runner.RunWith;
+
+import org.skyscreamer.jsonassert.JSONAssert;
+import org.skyscreamer.jsonassert.JSONCompareMode;
 
 /**
  * @author Feliphe Marinho
@@ -3207,6 +3211,44 @@ public class DefaultObjectEntryManagerImplTest
 		}
 	}
 
+	@FeatureFlag("LPD-108620")
+	@Test
+	public void testAddObjectEntryWithOneToOneObjectRelationship()
+		throws Exception {
+
+		ObjectDefinition parentObjectDefinition = _addObjectDefinition();
+
+		ObjectEntry parentObjectEntry = _addObjectEntry(
+			parentObjectDefinition, new HashMap<>());
+
+		ObjectDefinition childObjectDefinition = _addObjectDefinition();
+
+		ObjectRelationship objectRelationship =
+			ObjectRelationshipTestUtil.addObjectRelationship(
+				parentObjectDefinition, childObjectDefinition,
+				adminUser.getUserId(),
+				ObjectRelationshipConstants.TYPE_ONE_TO_ONE);
+
+		ObjectField objectField = objectFieldLocalService.getObjectField(
+			objectRelationship.getObjectFieldId2());
+
+		ObjectEntry childObjectEntry = _addObjectEntry(
+			childObjectDefinition,
+			HashMapBuilder.<String, Object>put(
+				objectField.getName(), parentObjectEntry.getId()
+			).build());
+
+		Map<String, Object> properties = childObjectEntry.getProperties();
+
+		Assert.assertEquals(
+			parentObjectEntry.getExternalReferenceCode(),
+			properties.get(
+				_getObjectRelationshipERCObjectFieldName(objectField)));
+		Assert.assertEquals(
+			GetterUtil.getLong(parentObjectEntry.getId()),
+			GetterUtil.getLong(properties.get(objectField.getName())));
+	}
+
 	@Test
 	public void testAddObjectEntryWithPortletImportInProcess()
 		throws Exception {
@@ -3968,6 +4010,7 @@ public class DefaultObjectEntryManagerImplTest
 			parentObjectDefinition);
 	}
 
+	@FeatureFlag("LPD-108620")
 	@Test
 	public void testCopyObjectEntry() throws Exception {
 		DepotEntry depotEntry = _addDepotEntry();
@@ -4754,6 +4797,49 @@ public class DefaultObjectEntryManagerImplTest
 			_objectDefinition3, objectEntry.getId());
 	}
 
+	@FeatureFlag("LPD-72278")
+	@Test
+	public void testDeleteObjectEntryWithNonheadObjectEntries()
+		throws Exception {
+
+		_enableObjectEntryDraft(_objectDefinition6);
+
+		ObjectEntry objectEntry = _addObjectEntry(
+			_objectDefinition6,
+			ObjectEntryFolderConstants.PARENT_OBJECT_ENTRY_FOLDER_ID_DEFAULT,
+			String.valueOf(_depotEntry.getGroupId()), 1);
+
+		com.liferay.object.model.ObjectEntry draftServiceBuilderObjectEntry =
+			_objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), objectEntry.getId(),
+				RandomTestUtil.randomInt(), Collections.emptyMap(),
+				ServiceContextTestUtil.getServiceContext());
+
+		_defaultObjectEntryManager.deleteObjectEntry(
+			_objectDefinition6,
+			draftServiceBuilderObjectEntry.getObjectEntryId());
+
+		Assert.assertNull(
+			_objectEntryLocalService.fetchObjectEntry(
+				draftServiceBuilderObjectEntry.getObjectEntryId()));
+
+		com.liferay.object.model.ObjectEntry
+			latestApprovedServiceBuilderObjectEntry =
+				_objectEntryLocalService.addLatestApprovedObjectEntry(
+					null, _depotEntry.getGroupId(), TestPropsValues.getUserId(),
+					objectEntry.getId(), _objectDefinition6,
+					ObjectEntryFolderConstants.
+						PARENT_OBJECT_ENTRY_FOLDER_ID_DEFAULT,
+					_objectDefinition6.getDefaultLanguageId(),
+					RandomTestUtil.randomInt(), Collections.emptyMap());
+
+		AssertUtils.assertFailure(
+			NoSuchObjectEntryException.class, null,
+			() -> _defaultObjectEntryManager.deleteObjectEntry(
+				_objectDefinition6,
+				latestApprovedServiceBuilderObjectEntry.getObjectEntryId()));
+	}
+
 	@Test
 	public void testDeleteObjectEntryWithRelatedObjectEntries()
 		throws Exception {
@@ -5265,9 +5351,6 @@ public class DefaultObjectEntryManagerImplTest
 		List<ObjectEntry> approvedObjectEntries =
 			(List<ObjectEntry>)page.getItems();
 
-		Assert.assertEquals(
-			approvedObjectEntries.toString(), 1, approvedObjectEntries.size());
-
 		ObjectEntry approvedObjectEntry = approvedObjectEntries.get(0);
 
 		ObjectEntry[] nestedApprovedObjectEntries =
@@ -5289,6 +5372,9 @@ public class DefaultObjectEntryManagerImplTest
 			_getLatestApprovedObjectEntry(
 				objectEntry3.getId(), objectDefinition3),
 			nestedObjectEntries[0]);
+
+		Assert.assertEquals(
+			approvedObjectEntries.toString(), 1, approvedObjectEntries.size());
 
 		NestedFieldsContextThreadLocal.setNestedFieldsContext(
 			originalNestedFieldsContext);
@@ -6363,6 +6449,56 @@ public class DefaultObjectEntryManagerImplTest
 	}
 
 	@Test
+	@TestInfo("LPD-115089")
+	public void testGetObjectEntriesFilterBySystemObjectRelationshipExternalReferenceCode()
+		throws Exception {
+
+		ObjectDefinition objectDefinition = _addObjectDefinition();
+
+		ObjectRelationship objectRelationship =
+			_objectRelationshipLocalService.addObjectRelationship(
+				null, adminUser.getUserId(),
+				_accountEntryObjectDefinition.getObjectDefinitionId(),
+				objectDefinition.getObjectDefinitionId(), 0,
+				ObjectRelationshipConstants.DELETION_TYPE_CASCADE, null, false,
+				LocalizedMapUtil.getLocalizedMap(RandomTestUtil.randomString()),
+				"a" + RandomTestUtil.randomString(), false,
+				ObjectRelationshipConstants.TYPE_ONE_TO_MANY, null);
+
+		ObjectField objectField = _objectFieldLocalService.getObjectField(
+			objectRelationship.getObjectFieldId2());
+
+		AccountEntry accountEntry = _addAccountEntry();
+
+		ObjectEntry objectEntry = _addObjectEntry(
+			objectDefinition,
+			HashMapBuilder.<String, Object>put(
+				objectField.getName(), accountEntry.getAccountEntryId()
+			).build());
+
+		_addObjectEntry(objectDefinition, Collections.emptyMap());
+
+		String objectRelationshipERCObjectFieldName =
+			_getObjectRelationshipERCObjectFieldName(objectField);
+
+		_testGetObjectEntriesFilterBySystemObjectRelationshipExternalReferenceCode(
+			buildEqualsExpressionFilterString(
+				objectRelationshipERCObjectFieldName,
+				RandomTestUtil.randomString()),
+			objectDefinition);
+		_testGetObjectEntriesFilterBySystemObjectRelationshipExternalReferenceCode(
+			buildEqualsExpressionFilterString(
+				objectRelationshipERCObjectFieldName,
+				String.valueOf(accountEntry.getAccountEntryId())),
+			objectDefinition);
+		_testGetObjectEntriesFilterBySystemObjectRelationshipExternalReferenceCode(
+			buildEqualsExpressionFilterString(
+				objectRelationshipERCObjectFieldName,
+				accountEntry.getExternalReferenceCode()),
+			objectDefinition, objectEntry.getId());
+	}
+
+	@Test
 	public void testGetObjectEntriesWithAccountEntryRestricted1()
 		throws Exception {
 
@@ -6781,6 +6917,40 @@ public class DefaultObjectEntryManagerImplTest
 							1, String.valueOf(parentObjectEntry2.getId()))))));
 	}
 
+	@FeatureFlag("LPD-72278")
+	@Test
+	public void testGetObjectEntriesWithNonheadObjectEntries()
+		throws Exception {
+
+		_objectDefinition1 = _enableObjectEntryVersioning();
+
+		_enableObjectEntryDraft(_objectDefinition1);
+
+		ObjectEntry objectEntry1 = _addObjectEntry(
+			_objectDefinition1, WorkflowConstants.STATUS_APPROVED);
+
+		_objectEntryLocalService.addDraftObjectEntry(
+			TestPropsValues.getUserId(), objectEntry1.getId(),
+			RandomTestUtil.randomInt(), Collections.emptyMap(),
+			ServiceContextTestUtil.getServiceContext());
+
+		ObjectEntry objectEntry2 = _addObjectEntry(
+			_objectDefinition1, WorkflowConstants.STATUS_APPROVED);
+
+		_objectEntryLocalService.addLatestApprovedObjectEntry(
+			null, 0, TestPropsValues.getUserId(), objectEntry2.getId(),
+			_objectDefinition1,
+			ObjectEntryFolderConstants.PARENT_OBJECT_ENTRY_FOLDER_ID_DEFAULT,
+			_objectDefinition1.getDefaultLanguageId(),
+			RandomTestUtil.randomInt(), Collections.emptyMap());
+
+		assertEquals(
+			_defaultObjectEntryManager.getObjectEntries(
+				companyId, _objectDefinition1, null, null, dtoConverterContext,
+				(String)null, null, null, null),
+			Page.of(ListUtil.fromArray(objectEntry1, objectEntry2), null, 2));
+	}
+
 	@Test
 	public void testGetObjectEntriesWithPreferredLocale() throws Exception {
 		_objectEntryManager.addObjectEntry(
@@ -7164,6 +7334,167 @@ public class DefaultObjectEntryManagerImplTest
 		Assert.assertEquals("User", assignee.getTypeAsString());
 	}
 
+	@FeatureFlag("LPD-116183")
+	@Test
+	public void testGetObjectEntryByVersionWithHierarchy() throws Exception {
+		List<ObjectField> objectFields = Collections.singletonList(
+			new TextObjectFieldBuilder(
+			).labelMap(
+				LocalizedMapUtil.getLocalizedMap(RandomTestUtil.randomString())
+			).name(
+				"textObjectFieldName"
+			).build());
+
+		ObjectDefinition objectDefinitionA =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				false, false, true, objectFields,
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+		ObjectDefinition objectDefinitionAA =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				false, false, true, objectFields,
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+
+		ObjectRelationship objectRelationshipA_AA = TreeTestUtil.bind(
+			objectDefinitionA.getObjectDefinitionId(),
+			objectDefinitionAA.getObjectDefinitionId(),
+			_objectRelationshipLocalService);
+
+		ObjectDefinition objectDefinitionAAA =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				false, false, true, objectFields,
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+
+		ObjectRelationship objectRelationshipAA_AAA = TreeTestUtil.bind(
+			objectDefinitionAA.getObjectDefinitionId(),
+			objectDefinitionAAA.getObjectDefinitionId(),
+			_objectRelationshipLocalService);
+
+		objectDefinitionA = objectDefinitionLocalService.getObjectDefinition(
+			objectDefinitionA.getObjectDefinitionId());
+
+		ObjectEntry objectEntry = _defaultObjectEntryManager.addObjectEntry(
+			_simpleDTOConverterContext, objectDefinitionA,
+			new ObjectEntry() {
+				{
+					externalReferenceCode = "A1";
+					properties = HashMapBuilder.<String, Object>put(
+						"textObjectFieldName", "textObjectFieldValue1"
+					).put(
+						objectRelationshipA_AA.getName(),
+						Arrays.asList(
+							HashMapBuilder.<String, Object>put(
+								"externalReferenceCode", "AA1"
+							).put(
+								"textObjectFieldName", "textObjectFieldValue1"
+							).put(
+								objectRelationshipAA_AAA.getName(),
+								Collections.singletonList(
+									HashMapBuilder.<String, Object>put(
+										"externalReferenceCode", "AAA1"
+									).put(
+										"textObjectFieldName",
+										"textObjectFieldValue1"
+									).build())
+							).build(),
+							HashMapBuilder.<String, Object>put(
+								"externalReferenceCode", "AA2"
+							).put(
+								"textObjectFieldName", "textObjectFieldValue1"
+							).build())
+					).build();
+				}
+			},
+			ObjectDefinitionConstants.SCOPE_COMPANY);
+
+		_defaultObjectEntryManager.updateObjectEntry(
+			_simpleDTOConverterContext, objectDefinitionA, objectEntry.getId(),
+			new ObjectEntry() {
+				{
+					externalReferenceCode = "A1";
+					properties = HashMapBuilder.<String, Object>put(
+						"textObjectFieldName", "textObjectFieldValue2"
+					).put(
+						objectRelationshipA_AA.getName(),
+						Arrays.asList(
+							HashMapBuilder.<String, Object>put(
+								"externalReferenceCode", "AA1"
+							).put(
+								"textObjectFieldName", "textObjectFieldValue2"
+							).put(
+								objectRelationshipAA_AAA.getName(),
+								Collections.singletonList(
+									HashMapBuilder.<String, Object>put(
+										"externalReferenceCode", "AAA1"
+									).put(
+										"textObjectFieldName",
+										"textObjectFieldValue2"
+									).build())
+							).build(),
+							HashMapBuilder.<String, Object>put(
+								"externalReferenceCode", "AA3"
+							).put(
+								"textObjectFieldName", "textObjectFieldValue2"
+							).build())
+					).build();
+				}
+			});
+
+		NestedFieldsContextThreadLocal.setNestedFieldsContext(
+			new NestedFieldsContext(
+				1, null,
+				Collections.singletonList(objectRelationshipA_AA.getName()),
+				null, null, null));
+
+		JSONAssert.assertEquals(
+			JSONUtil.put(
+				"properties",
+				JSONUtil.put(
+					"textObjectFieldName", "textObjectFieldValue1"
+				).put(
+					objectRelationshipA_AA.getName(),
+					JSONUtil.putAll(
+						JSONUtil.put(
+							"externalReferenceCode", "AA1"
+						).put(
+							"properties",
+							JSONUtil.put(
+								"textObjectFieldName", "textObjectFieldValue1"
+							).put(
+								objectRelationshipAA_AAA.getName(),
+								JSONUtil.putAll(
+									JSONUtil.put(
+										"externalReferenceCode", "AAA1"
+									).put(
+										"properties",
+										JSONUtil.put(
+											"textObjectFieldName",
+											"textObjectFieldValue1")
+									))
+							)
+						),
+						JSONUtil.put(
+							"externalReferenceCode", "AA2"
+						).put(
+							"properties",
+							JSONUtil.put(
+								"textObjectFieldName", "textObjectFieldValue1")
+						))
+				)
+			).toString(),
+			String.valueOf(
+				_defaultObjectEntryManager.getObjectEntryByVersion(
+					dtoConverterContext, "A1", objectDefinitionA, null, 1)),
+			JSONCompareMode.LENIENT);
+
+		TreeTestUtil.deleteObjectDefinitionHierarchy(
+			objectDefinitionLocalService,
+			new String[] {
+				objectDefinitionA.getName(), objectDefinitionAA.getName(),
+				objectDefinitionAAA.getName()
+			},
+			_objectEntryLocalService, _objectRelationshipLocalService);
+	}
+
 	@Test
 	public void testGetObjectEntryDocument() throws Exception {
 		_objectEntryLocalService.addObjectEntry(
@@ -7265,6 +7596,47 @@ public class DefaultObjectEntryManagerImplTest
 
 		Assert.assertEquals(Long.valueOf(user.getUserId()), creator.getId());
 		Assert.assertEquals(user.getFullName(), creator.getName());
+	}
+
+	@FeatureFlag("LPD-72278")
+	@Test
+	public void testGetObjectEntryWithNonheadObjectEntries() throws Exception {
+		_objectDefinition1 = _enableObjectEntryVersioning();
+
+		_enableObjectEntryDraft(_objectDefinition1);
+
+		ObjectEntry headObjectEntry = _addObjectEntry(
+			_objectDefinition1, WorkflowConstants.STATUS_APPROVED);
+
+		AssertUtils.assertFailure(
+			NoSuchObjectEntryException.class, null,
+			() -> _defaultObjectEntryManager.getObjectEntry(
+				dtoConverterContext, _objectDefinition1,
+				_objectEntryLocalService.addLatestApprovedObjectEntry(
+					null, 0, TestPropsValues.getUserId(),
+					headObjectEntry.getId(), _objectDefinition1,
+					ObjectEntryFolderConstants.
+						PARENT_OBJECT_ENTRY_FOLDER_ID_DEFAULT,
+					_objectDefinition1.getDefaultLanguageId(),
+					RandomTestUtil.randomInt(), Collections.emptyMap())));
+
+		String textObjectFieldValue = RandomTestUtil.randomString();
+
+		ObjectEntry draftObjectEntry =
+			_defaultObjectEntryManager.getObjectEntry(
+				dtoConverterContext, _objectDefinition1,
+				_objectEntryLocalService.addDraftObjectEntry(
+					TestPropsValues.getUserId(), headObjectEntry.getId(),
+					RandomTestUtil.randomInt(),
+					HashMapBuilder.<String, Serializable>put(
+						"textObjectFieldName", textObjectFieldValue
+					).build(),
+					ServiceContextTestUtil.getServiceContext()));
+
+		Assert.assertEquals(
+			textObjectFieldValue,
+			MapUtil.getString(
+				draftObjectEntry.getProperties(), "textObjectFieldName"));
 	}
 
 	@Test
@@ -7723,10 +8095,6 @@ public class DefaultObjectEntryManagerImplTest
 		List<com.liferay.object.model.ObjectEntry> serviceBuilderObjectEntries =
 			new ArrayList<>(page.getItems());
 
-		Assert.assertEquals(
-			serviceBuilderObjectEntries.toString(), 2,
-			serviceBuilderObjectEntries.size());
-
 		com.liferay.object.model.ObjectEntry serviceBuilderObjectEntry1 =
 			serviceBuilderObjectEntries.get(0);
 
@@ -7748,6 +8116,10 @@ public class DefaultObjectEntryManagerImplTest
 			_objectEntryLocalService.getValues(
 				serviceBuilderObjectEntry2.getObjectEntryId()),
 			serviceBuilderObjectEntry2.getValues());
+
+		Assert.assertEquals(
+			serviceBuilderObjectEntries.toString(), 2,
+			serviceBuilderObjectEntries.size());
 	}
 
 	@Test
@@ -8753,6 +9125,126 @@ public class DefaultObjectEntryManagerImplTest
 		objectDefinitionLocalService.deleteObjectDefinition(objectDefinition);
 	}
 
+	@FeatureFlag("LPD-108620")
+	@Test
+	public void testPartialUpdateObjectEntryWithNestedObjectEntry()
+		throws Exception {
+
+		ObjectDefinition parentObjectDefinition =
+			ObjectDefinitionTestUtil.publishObjectDefinition();
+
+		ObjectEntry parentObjectEntry =
+			_defaultObjectEntryManager.addObjectEntry(
+				_simpleDTOConverterContext, parentObjectDefinition,
+				new ObjectEntry() {
+					{
+						properties = new HashMap<>();
+					}
+				},
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+
+		ObjectDefinition childObjectDefinition =
+			ObjectDefinitionTestUtil.publishObjectDefinition();
+
+		ObjectEntry childObjectEntry1 =
+			_defaultObjectEntryManager.addObjectEntry(
+				_simpleDTOConverterContext, childObjectDefinition,
+				new ObjectEntry() {
+					{
+						properties = new HashMap<>();
+					}
+				},
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+		ObjectEntry childObjectEntry2 =
+			_defaultObjectEntryManager.addObjectEntry(
+				_simpleDTOConverterContext, childObjectDefinition,
+				new ObjectEntry() {
+					{
+						properties = new HashMap<>();
+					}
+				},
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+
+		ObjectRelationship objectRelationship =
+			ObjectRelationshipTestUtil.addObjectRelationship(
+				ObjectRelationshipConstants.DELETION_TYPE_DISASSOCIATE,
+				parentObjectDefinition, childObjectDefinition,
+				TestPropsValues.getUserId(),
+				ObjectRelationshipConstants.TYPE_ONE_TO_ONE);
+
+		_defaultObjectEntryManager.partialUpdateObjectEntry(
+			_simpleDTOConverterContext, parentObjectDefinition,
+			parentObjectEntry.getId(),
+			new ObjectEntry() {
+				{
+					properties = HashMapBuilder.<String, Object>put(
+						objectRelationship.getName(),
+						HashMapBuilder.<String, Object>put(
+							"externalReferenceCode",
+							childObjectEntry1.getExternalReferenceCode()
+						).build()
+					).build();
+				}
+			});
+
+		ObjectField objectField = objectFieldLocalService.getObjectField(
+			objectRelationship.getObjectFieldId2());
+
+		Assert.assertEquals(
+			GetterUtil.getLong(parentObjectEntry.getId()),
+			MapUtil.getLong(
+				_objectEntryLocalService.getValues(childObjectEntry1.getId()),
+				objectField.getName()));
+
+		_defaultObjectEntryManager.partialUpdateObjectEntry(
+			_simpleDTOConverterContext, parentObjectDefinition,
+			parentObjectEntry.getId(),
+			new ObjectEntry() {
+				{
+					properties = HashMapBuilder.<String, Object>put(
+						objectRelationship.getName(),
+						HashMapBuilder.<String, Object>put(
+							"externalReferenceCode",
+							childObjectEntry2.getExternalReferenceCode()
+						).build()
+					).build();
+				}
+			});
+
+		Assert.assertEquals(
+			0,
+			MapUtil.getLong(
+				_objectEntryLocalService.getValues(childObjectEntry1.getId()),
+				objectField.getName()));
+		Assert.assertEquals(
+			GetterUtil.getLong(parentObjectEntry.getId()),
+			MapUtil.getLong(
+				_objectEntryLocalService.getValues(childObjectEntry2.getId()),
+				objectField.getName()));
+
+		_defaultObjectEntryManager.partialUpdateObjectEntry(
+			_simpleDTOConverterContext, parentObjectDefinition,
+			parentObjectEntry.getId(),
+			new ObjectEntry() {
+				{
+					properties = HashMapBuilder.<String, Object>put(
+						objectRelationship.getName(), new HashMap<>()
+					).build();
+				}
+			});
+
+		Assert.assertEquals(
+			0,
+			MapUtil.getLong(
+				_objectEntryLocalService.getValues(childObjectEntry1.getId()),
+				objectField.getName()));
+		Assert.assertEquals(
+			0,
+			MapUtil.getLong(
+				_objectEntryLocalService.getValues(childObjectEntry2.getId()),
+				objectField.getName()));
+	}
+
 	@Test
 	public void testPartialUpdateObjectEntryWithNestedObjectEntryObjectAction()
 		throws Exception {
@@ -9071,6 +9563,192 @@ public class DefaultObjectEntryManagerImplTest
 				_defaultObjectEntryManager.restoreObjectEntryByVersion(
 					dtoConverterContext, objectEntryExternalReferenceCode,
 					_objectDefinition4, _group.getGroupKey(), 1));
+	}
+
+	@FeatureFlag("LPD-116183")
+	@Test
+	public void testRestoreObjectEntryByVersionWithHierarchy()
+		throws Exception {
+
+		List<ObjectField> objectFields = Collections.singletonList(
+			new TextObjectFieldBuilder(
+			).labelMap(
+				LocalizedMapUtil.getLocalizedMap(RandomTestUtil.randomString())
+			).name(
+				"textObjectFieldName"
+			).build());
+
+		ObjectDefinition objectDefinitionA =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				false, false, true, objectFields,
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+		ObjectDefinition objectDefinitionAA =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				false, false, true, objectFields,
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+
+		ObjectRelationship objectRelationshipA_AA = TreeTestUtil.bind(
+			objectDefinitionA.getObjectDefinitionId(),
+			objectDefinitionAA.getObjectDefinitionId(),
+			_objectRelationshipLocalService);
+
+		ObjectDefinition objectDefinitionAAA =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				false, false, true, objectFields,
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+
+		ObjectRelationship objectRelationshipAA_AAA = TreeTestUtil.bind(
+			objectDefinitionAA.getObjectDefinitionId(),
+			objectDefinitionAAA.getObjectDefinitionId(),
+			_objectRelationshipLocalService);
+
+		objectDefinitionA = objectDefinitionLocalService.getObjectDefinition(
+			objectDefinitionA.getObjectDefinitionId());
+
+		ObjectEntry objectEntry = _defaultObjectEntryManager.addObjectEntry(
+			_simpleDTOConverterContext, objectDefinitionA,
+			new ObjectEntry() {
+				{
+					externalReferenceCode = "A1";
+					properties = HashMapBuilder.<String, Object>put(
+						"textObjectFieldName", "textObjectFieldValue1"
+					).build();
+				}
+			},
+			ObjectDefinitionConstants.SCOPE_COMPANY);
+
+		_defaultObjectEntryManager.updateObjectEntry(
+			_simpleDTOConverterContext, objectDefinitionA, objectEntry.getId(),
+			new ObjectEntry() {
+				{
+					externalReferenceCode = "A1";
+					properties = HashMapBuilder.<String, Object>put(
+						"textObjectFieldName", "textObjectFieldValue1"
+					).put(
+						objectRelationshipA_AA.getName(),
+						Arrays.asList(
+							HashMapBuilder.<String, Object>put(
+								"externalReferenceCode", "AA1"
+							).put(
+								"textObjectFieldName", "textObjectFieldValue1"
+							).put(
+								objectRelationshipAA_AAA.getName(),
+								Collections.singletonList(
+									HashMapBuilder.<String, Object>put(
+										"externalReferenceCode", "AAA1"
+									).put(
+										"textObjectFieldName",
+										"textObjectFieldValue1"
+									).build())
+							).build(),
+							HashMapBuilder.<String, Object>put(
+								"externalReferenceCode", "AA2"
+							).put(
+								"textObjectFieldName", "textObjectFieldValue1"
+							).build())
+					).build();
+				}
+			});
+
+		_defaultObjectEntryManager.updateObjectEntry(
+			_simpleDTOConverterContext, objectDefinitionA, objectEntry.getId(),
+			new ObjectEntry() {
+				{
+					externalReferenceCode = "A1";
+					properties = HashMapBuilder.<String, Object>put(
+						"textObjectFieldName", "textObjectFieldValue2"
+					).put(
+						objectRelationshipA_AA.getName(),
+						Arrays.asList(
+							HashMapBuilder.<String, Object>put(
+								"externalReferenceCode", "AA1"
+							).put(
+								"textObjectFieldName", "textObjectFieldValue2"
+							).put(
+								objectRelationshipAA_AAA.getName(),
+								Collections.singletonList(
+									HashMapBuilder.<String, Object>put(
+										"externalReferenceCode", "AAA1"
+									).put(
+										"textObjectFieldName",
+										"textObjectFieldValue2"
+									).build())
+							).build(),
+							HashMapBuilder.<String, Object>put(
+								"externalReferenceCode", "AA3"
+							).put(
+								"textObjectFieldName", "textObjectFieldValue2"
+							).build())
+					).build();
+				}
+			});
+
+		_defaultObjectEntryManager.restoreObjectEntryByVersion(
+			_simpleDTOConverterContext, "A1", objectDefinitionA, null, 2);
+
+		TreeTestUtil.assertRootObjectEntryVersion(
+			JSONUtil.put(
+				"externalReferenceCode", "A1"
+			).put(
+				"properties",
+				JSONUtil.put(
+					"textObjectFieldName", "textObjectFieldValue1"
+				).put(
+					objectRelationshipA_AA.getName(),
+					JSONUtil.putAll(
+						JSONUtil.put(
+							"externalReferenceCode", "AA1"
+						).put(
+							"properties",
+							JSONUtil.put(
+								"textObjectFieldName", "textObjectFieldValue1"
+							).put(
+								objectRelationshipAA_AAA.getName(),
+								JSONUtil.putAll(
+									JSONUtil.put(
+										"externalReferenceCode", "AAA1"
+									).put(
+										"properties",
+										JSONUtil.put(
+											"textObjectFieldName",
+											"textObjectFieldValue1")
+									))
+							)
+						),
+						JSONUtil.put(
+							"externalReferenceCode", "AA2"
+						).put(
+							"properties",
+							JSONUtil.put(
+								"textObjectFieldName", "textObjectFieldValue1")
+						))
+				)
+			),
+			4, 4, objectEntry.getId(), _objectEntryVersionLocalService);
+
+		_defaultObjectEntryManager.restoreObjectEntryByVersion(
+			_simpleDTOConverterContext, "A1", objectDefinitionA, null, 1);
+
+		TreeTestUtil.assertRootObjectEntryVersion(
+			JSONUtil.put(
+				"externalReferenceCode", "A1"
+			).put(
+				"properties",
+				JSONUtil.put(
+					"textObjectFieldName", "textObjectFieldValue1"
+				).put(
+					objectRelationshipA_AA.getName(), JSONUtil.putAll()
+				)
+			),
+			5, 5, objectEntry.getId(), _objectEntryVersionLocalService);
+
+		TreeTestUtil.deleteObjectDefinitionHierarchy(
+			objectDefinitionLocalService,
+			new String[] {
+				objectDefinitionA.getName(), objectDefinitionAA.getName(),
+				objectDefinitionAAA.getName()
+			},
+			_objectEntryLocalService, _objectRelationshipLocalService);
 	}
 
 	@Test
@@ -10478,6 +11156,346 @@ public class DefaultObjectEntryManagerImplTest
 		_assertObjectEntryVersionUser(adminUser, objectEntry.getId(), user);
 	}
 
+	@FeatureFlag("LPD-72278")
+	@Test
+	public void testUpdateObjectEntryWithDraftObjectEntry() throws Exception {
+		_objectDefinition1 = _enableObjectEntryVersioning();
+
+		_enableObjectEntryDraft(_objectDefinition1);
+
+		ObjectEntry headObjectEntry = _addObjectEntry(
+			_objectDefinition1, WorkflowConstants.STATUS_APPROVED);
+
+		com.liferay.object.model.ObjectEntry serviceBuilderObjectEntry =
+			_objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), headObjectEntry.getId(),
+				RandomTestUtil.randomInt(), Collections.emptyMap(),
+				ServiceContextTestUtil.getServiceContext());
+
+		String textObjectFieldValue = RandomTestUtil.randomString();
+
+		ObjectEntry draftObjectEntry =
+			_defaultObjectEntryManager.updateObjectEntry(
+				dtoConverterContext, _objectDefinition1,
+				serviceBuilderObjectEntry.getObjectEntryId(),
+				new ObjectEntry() {
+					{
+						properties = HashMapBuilder.<String, Object>put(
+							"textObjectFieldName", textObjectFieldValue
+						).build();
+					}
+				});
+
+		Assert.assertEquals(
+			textObjectFieldValue,
+			MapUtil.getString(
+				draftObjectEntry.getProperties(), "textObjectFieldName"));
+
+		_assertObjectEntryStatus(
+			WorkflowConstants.STATUS_DRAFT, draftObjectEntry);
+	}
+
+	@Test
+	public void testUpdateObjectEntryWithHierarchy() throws Exception {
+		ObjectDefinition objectDefinitionA = _addObjectDefinition();
+		ObjectDefinition objectDefinitionAA = _addObjectDefinition();
+
+		ObjectRelationship objectRelationshipA_AA = TreeTestUtil.bind(
+			objectDefinitionA.getObjectDefinitionId(),
+			objectDefinitionAA.getObjectDefinitionId(),
+			_objectRelationshipLocalService);
+
+		ObjectDefinition objectDefinitionAB = _addObjectDefinition();
+
+		ObjectRelationship objectRelationshipA_AB = TreeTestUtil.bind(
+			objectDefinitionA.getObjectDefinitionId(),
+			objectDefinitionAB.getObjectDefinitionId(),
+			_objectRelationshipLocalService);
+
+		ObjectDefinition objectDefinitionAAA = _addObjectDefinition();
+
+		ObjectRelationship objectRelationshipAA_AAA = TreeTestUtil.bind(
+			objectDefinitionAA.getObjectDefinitionId(),
+			objectDefinitionAAA.getObjectDefinitionId(),
+			_objectRelationshipLocalService);
+
+		ObjectEntry objectEntryA = _addObjectEntry(
+			objectDefinitionA, Collections.emptyMap());
+
+		ObjectEntry objectEntryAA1 = _addRelatedObjectEntry(
+			objectEntryA, objectRelationshipA_AA);
+		ObjectEntry objectEntryAA2 = _addRelatedObjectEntry(
+			objectEntryA, objectRelationshipA_AA);
+		ObjectEntry objectEntryAB = _addRelatedObjectEntry(
+			objectEntryA, objectRelationshipA_AB);
+
+		ObjectEntry objectEntryAAA1 = _addRelatedObjectEntry(
+			objectEntryAA1, objectRelationshipAA_AAA);
+		ObjectEntry objectEntryAAA2 = _addRelatedObjectEntry(
+			objectEntryAA1, objectRelationshipAA_AAA);
+		ObjectEntry objectEntryAAA3 = _addRelatedObjectEntry(
+			objectEntryAA2, objectRelationshipAA_AAA);
+
+		AssertUtils.assertFailure(
+			ObjectEntryValuesException.ExceedsTextMaxLength.class,
+			"Object entry value exceeds the maximum length of 280 characters " +
+				"for object field \"textObjectFieldName\"",
+			() -> _defaultObjectEntryManager.updateObjectEntry(
+				_simpleDTOConverterContext, objectDefinitionA,
+				objectEntryA.getId(),
+				new ObjectEntry() {
+					{
+						properties = LinkedHashMapBuilder.<String, Object>put(
+							objectRelationshipA_AA.getName(),
+							List.of(
+								HashMapBuilder.<String, Object>put(
+									"externalReferenceCode",
+									objectEntryAA1.getExternalReferenceCode()
+								).put(
+									objectRelationshipAA_AAA.getName(),
+									List.of(
+										HashMapBuilder.<String, Object>put(
+											"externalReferenceCode",
+											objectEntryAAA1.
+												getExternalReferenceCode()
+										).build())
+								).build())
+						).put(
+							objectRelationshipA_AB.getName(),
+							List.of(
+								HashMapBuilder.<String, Object>put(
+									"externalReferenceCode",
+									objectEntryAB.getExternalReferenceCode()
+								).put(
+									"textObjectFieldName",
+									RandomTestUtil.randomString(281)
+								).build())
+						).build();
+					}
+				}));
+
+		Assert.assertNotNull(
+			_objectEntryLocalService.fetchObjectEntry(objectEntryAA2.getId()));
+		Assert.assertNotNull(
+			_objectEntryLocalService.fetchObjectEntry(objectEntryAAA2.getId()));
+
+		_defaultObjectEntryManager.updateObjectEntry(
+			_simpleDTOConverterContext, objectDefinitionA, objectEntryA.getId(),
+			new ObjectEntry() {
+				{
+					properties = LinkedHashMapBuilder.<String, Object>put(
+						objectRelationshipA_AA.getName(),
+						List.of(
+							HashMapBuilder.<String, Object>put(
+								"externalReferenceCode",
+								objectEntryAA1.getExternalReferenceCode()
+							).put(
+								objectRelationshipAA_AAA.getName(),
+								List.of(
+									HashMapBuilder.<String, Object>put(
+										"externalReferenceCode",
+										objectEntryAAA1.
+											getExternalReferenceCode()
+									).build())
+							).build())
+					).build();
+				}
+			});
+
+		Assert.assertNotNull(
+			_objectEntryLocalService.fetchObjectEntry(objectEntryAA1.getId()));
+		Assert.assertNull(
+			_objectEntryLocalService.fetchObjectEntry(objectEntryAA2.getId()));
+		Assert.assertNotNull(
+			_objectEntryLocalService.fetchObjectEntry(objectEntryAAA1.getId()));
+		Assert.assertNull(
+			_objectEntryLocalService.fetchObjectEntry(objectEntryAAA2.getId()));
+		Assert.assertNull(
+			_objectEntryLocalService.fetchObjectEntry(objectEntryAAA3.getId()));
+		Assert.assertNotNull(
+			_objectEntryLocalService.fetchObjectEntry(objectEntryAB.getId()));
+
+		TreeTestUtil.deleteObjectDefinitionHierarchy(
+			objectDefinitionLocalService,
+			new String[] {
+				objectDefinitionA.getName(), objectDefinitionAA.getName(),
+				objectDefinitionAAA.getName(), objectDefinitionAB.getName()
+			},
+			_objectEntryLocalService, _objectRelationshipLocalService);
+	}
+
+	@FeatureFlag("LPD-116183")
+	@Test
+	public void testUpdateObjectEntryWithHierarchyAndObjectEntryVersioning()
+		throws Exception {
+
+		List<ObjectField> objectFields = Collections.singletonList(
+			new TextObjectFieldBuilder(
+			).labelMap(
+				LocalizedMapUtil.getLocalizedMap(RandomTestUtil.randomString())
+			).name(
+				"textObjectFieldName"
+			).build());
+
+		ObjectDefinition objectDefinitionA =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				false, false, true, objectFields,
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+		ObjectDefinition objectDefinitionAA =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				false, false, true, objectFields,
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+
+		ObjectRelationship objectRelationshipA_AA = TreeTestUtil.bind(
+			objectDefinitionA.getObjectDefinitionId(),
+			objectDefinitionAA.getObjectDefinitionId(),
+			_objectRelationshipLocalService);
+
+		ObjectDefinition objectDefinitionAAA =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				false, false, true, objectFields,
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+
+		ObjectRelationship objectRelationshipAA_AAA = TreeTestUtil.bind(
+			objectDefinitionAA.getObjectDefinitionId(),
+			objectDefinitionAAA.getObjectDefinitionId(),
+			_objectRelationshipLocalService);
+
+		objectDefinitionA = objectDefinitionLocalService.getObjectDefinition(
+			objectDefinitionA.getObjectDefinitionId());
+
+		ObjectEntry objectEntry = _defaultObjectEntryManager.addObjectEntry(
+			_simpleDTOConverterContext, objectDefinitionA,
+			new ObjectEntry() {
+				{
+					externalReferenceCode = "A1";
+					properties = HashMapBuilder.<String, Object>put(
+						"textObjectFieldName", "textObjectFieldValue1"
+					).put(
+						objectRelationshipA_AA.getName(),
+						Collections.singletonList(
+							HashMapBuilder.<String, Object>put(
+								"externalReferenceCode", "AA1"
+							).put(
+								"textObjectFieldName", "textObjectFieldValue1"
+							).put(
+								objectRelationshipAA_AAA.getName(),
+								Collections.singletonList(
+									HashMapBuilder.<String, Object>put(
+										"externalReferenceCode", "AAA1"
+									).put(
+										"textObjectFieldName",
+										"textObjectFieldValue1"
+									).build())
+							).build())
+					).build();
+				}
+			},
+			ObjectDefinitionConstants.SCOPE_COMPANY);
+
+		TreeTestUtil.assertRootObjectEntryVersion(
+			JSONUtil.put(
+				"externalReferenceCode", "A1"
+			).put(
+				"properties",
+				JSONUtil.put(
+					"textObjectFieldName", "textObjectFieldValue1"
+				).put(
+					objectRelationshipA_AA.getName(),
+					JSONUtil.putAll(
+						JSONUtil.put(
+							"externalReferenceCode", "AA1"
+						).put(
+							"properties",
+							JSONUtil.put(
+								"textObjectFieldName", "textObjectFieldValue1"
+							).put(
+								objectRelationshipAA_AAA.getName(),
+								JSONUtil.putAll(
+									JSONUtil.put(
+										"externalReferenceCode", "AAA1"
+									).put(
+										"properties",
+										JSONUtil.put(
+											"textObjectFieldName",
+											"textObjectFieldValue1")
+									))
+							)
+						))
+				)
+			),
+			1, 1, objectEntry.getId(), _objectEntryVersionLocalService);
+
+		_defaultObjectEntryManager.updateObjectEntry(
+			_simpleDTOConverterContext, objectDefinitionA, objectEntry.getId(),
+			new ObjectEntry() {
+				{
+					externalReferenceCode = "A1";
+					properties = HashMapBuilder.<String, Object>put(
+						"textObjectFieldName", "textObjectFieldValue2"
+					).put(
+						objectRelationshipA_AA.getName(),
+						Collections.singletonList(
+							HashMapBuilder.<String, Object>put(
+								"externalReferenceCode", "AA1"
+							).put(
+								"textObjectFieldName", "textObjectFieldValue2"
+							).put(
+								objectRelationshipAA_AAA.getName(),
+								Collections.singletonList(
+									HashMapBuilder.<String, Object>put(
+										"externalReferenceCode", "AAA1"
+									).put(
+										"textObjectFieldName",
+										"textObjectFieldValue2"
+									).build())
+							).build())
+					).build();
+				}
+			});
+
+		TreeTestUtil.assertRootObjectEntryVersion(
+			JSONUtil.put(
+				"externalReferenceCode", "A1"
+			).put(
+				"properties",
+				JSONUtil.put(
+					"textObjectFieldName", "textObjectFieldValue2"
+				).put(
+					objectRelationshipA_AA.getName(),
+					JSONUtil.putAll(
+						JSONUtil.put(
+							"externalReferenceCode", "AA1"
+						).put(
+							"properties",
+							JSONUtil.put(
+								"textObjectFieldName", "textObjectFieldValue2"
+							).put(
+								objectRelationshipAA_AAA.getName(),
+								JSONUtil.putAll(
+									JSONUtil.put(
+										"externalReferenceCode", "AAA1"
+									).put(
+										"properties",
+										JSONUtil.put(
+											"textObjectFieldName",
+											"textObjectFieldValue2")
+									))
+							)
+						))
+				)
+			),
+			2, 2, objectEntry.getId(), _objectEntryVersionLocalService);
+
+		TreeTestUtil.deleteObjectDefinitionHierarchy(
+			objectDefinitionLocalService,
+			new String[] {
+				objectDefinitionA.getName(), objectDefinitionAA.getName(),
+				objectDefinitionAAA.getName()
+			},
+			_objectEntryLocalService, _objectRelationshipLocalService);
+	}
+
 	@Test
 	public void testUpdateObjectEntryWithObjectEntryFolder() throws Exception {
 		ObjectEntryFolder objectEntryFolder =
@@ -11287,6 +12305,20 @@ public class DefaultObjectEntryManagerImplTest
 			ObjectDefinitionConstants.SCOPE_COMPANY);
 	}
 
+	private ObjectEntry _addRelatedObjectEntry(
+			ObjectEntry objectEntry, ObjectRelationship objectRelationship)
+		throws Exception {
+
+		return _defaultObjectEntryManager.addRelatedObjectEntry(
+			_simpleDTOConverterContext,
+			new ObjectEntry() {
+				{
+					properties = new HashMap<>();
+				}
+			},
+			objectEntry.getId(), objectRelationship);
+	}
+
 	private void _addResourcePermission(
 			String actionId, ObjectDefinition objectDefinition, Role role)
 		throws Exception {
@@ -11849,6 +12881,12 @@ public class DefaultObjectEntryManagerImplTest
 			deleteAccountEntryOrganizationRel(
 				accountEntry.getAccountEntryId(),
 				organization.getOrganizationId());
+	}
+
+	private void _enableObjectEntryDraft(ObjectDefinition objectDefinition) {
+		objectDefinition.setEnableObjectEntryDraft(true);
+
+		objectDefinitionLocalService.updateObjectDefinition(objectDefinition);
 	}
 
 	private ObjectDefinition _enableObjectEntryVersioning() {
@@ -12894,6 +13932,109 @@ public class DefaultObjectEntryManagerImplTest
 			objectDefinition.getObjectDefinitionId());
 	}
 
+	private void _testCopyObjectEntryWithObjectRelationship(
+			ObjectDefinition childObjectDefinition, long groupId,
+			ObjectEntryFolder objectEntryFolder,
+			ObjectDefinition parentObjectDefinition,
+			int relatedObjectEntriesSize, String type)
+		throws Exception {
+
+		// With inheritance
+
+		ObjectRelationship objectRelationship =
+			_objectRelationshipLocalService.addObjectRelationship(
+				null, adminUser.getUserId(),
+				parentObjectDefinition.getObjectDefinitionId(),
+				childObjectDefinition.getObjectDefinitionId(), 0,
+				ObjectRelationshipConstants.DELETION_TYPE_CASCADE, null, true,
+				RandomTestUtil.randomLocaleStringMap(), StringUtil.randomId(),
+				false, type, null);
+
+		ObjectEntry parentObjectEntry =
+			_defaultObjectEntryManager.addObjectEntry(
+				_simpleDTOConverterContext, parentObjectDefinition,
+				new ObjectEntry() {
+					{
+						objectEntryFolderId =
+							objectEntryFolder.getObjectEntryFolderId();
+						properties = HashMapBuilder.<String, Object>put(
+							"textObjectFieldName", RandomTestUtil.randomString()
+						).build();
+					}
+				},
+				String.valueOf(groupId));
+
+		for (int i = 0; i < relatedObjectEntriesSize; i++) {
+			_defaultObjectEntryManager.addRelatedObjectEntry(
+				_simpleDTOConverterContext,
+				parentObjectEntry.getExternalReferenceCode(),
+				new ObjectEntry() {
+					{
+						objectEntryFolderId =
+							objectEntryFolder.getObjectEntryFolderId();
+						properties = HashMapBuilder.<String, Object>put(
+							"textObjectFieldName", RandomTestUtil.randomString()
+						).build();
+					}
+				},
+				objectRelationship, String.valueOf(groupId));
+		}
+
+		ObjectEntry copiedParentObjectEntry =
+			_defaultObjectEntryManager.copyObjectEntry(
+				_simpleDTOConverterContext, parentObjectEntry.getId(),
+				objectEntryFolder.getObjectEntryFolderId(), false);
+
+		Page<ObjectEntry> page =
+			_defaultObjectEntryManager.getRelatedObjectEntries(
+				_simpleDTOConverterContext, copiedParentObjectEntry.getId(),
+				objectRelationship, null);
+
+		Collection<ObjectEntry> objectEntries = page.getItems();
+
+		Assert.assertEquals(
+			objectEntries.toString(), relatedObjectEntriesSize,
+			objectEntries.size());
+
+		for (ObjectEntry copiedChildObjectEntry : objectEntries) {
+			Status status = copiedChildObjectEntry.getStatus();
+
+			AssertUtils.assertEquals(
+				WorkflowConstants.STATUS_DRAFT, status.getCode());
+		}
+
+		page = _defaultObjectEntryManager.getRelatedObjectEntries(
+			_simpleDTOConverterContext, parentObjectEntry.getId(),
+			objectRelationship, null);
+
+		objectEntries = page.getItems();
+
+		Assert.assertEquals(
+			objectEntries.toString(), relatedObjectEntriesSize,
+			objectEntries.size());
+
+		// Without inheritance
+
+		objectRelationship =
+			_objectRelationshipLocalService.updateObjectRelationship(
+				objectRelationship.getExternalReferenceCode(),
+				objectRelationship.getObjectRelationshipId(), 0,
+				objectRelationship.getDeletionType(), null, false,
+				objectRelationship.getLabelMap(), null);
+
+		copiedParentObjectEntry = _defaultObjectEntryManager.copyObjectEntry(
+			_simpleDTOConverterContext, parentObjectEntry.getId(),
+			objectEntryFolder.getObjectEntryFolderId(), false);
+
+		page = _defaultObjectEntryManager.getRelatedObjectEntries(
+			_simpleDTOConverterContext, copiedParentObjectEntry.getId(),
+			objectRelationship, null);
+
+		objectEntries = page.getItems();
+
+		Assert.assertEquals(objectEntries.toString(), 0, objectEntries.size());
+	}
+
 	private void _testCopyObjectEntryWithRelatedObjectEntries(
 			long groupId, ObjectEntryFolder objectEntryFolder)
 		throws Exception {
@@ -13010,104 +14151,14 @@ public class DefaultObjectEntryManagerImplTest
 
 		Assert.assertEquals(objectEntries.toString(), 2, objectEntries.size());
 
-		// One to many relationship with inheritance
-
-		ObjectRelationship oneToManyObjectRelationship =
-			_objectRelationshipLocalService.addObjectRelationship(
-				null, adminUser.getUserId(),
-				parentObjectDefinition.getObjectDefinitionId(),
-				childObjectDefinition.getObjectDefinitionId(), 0,
-				ObjectRelationshipConstants.DELETION_TYPE_CASCADE, null, true,
-				RandomTestUtil.randomLocaleStringMap(), StringUtil.randomId(),
-				false, ObjectRelationshipConstants.TYPE_ONE_TO_MANY, null);
-
-		parentObjectEntry = _defaultObjectEntryManager.addObjectEntry(
-			_simpleDTOConverterContext, parentObjectDefinition,
-			new ObjectEntry() {
-				{
-					objectEntryFolderId =
-						objectEntryFolder.getObjectEntryFolderId();
-					properties = HashMapBuilder.<String, Object>put(
-						"textObjectFieldName", RandomTestUtil.randomString()
-					).build();
-				}
-			},
-			String.valueOf(groupId));
-
-		_defaultObjectEntryManager.addRelatedObjectEntry(
-			_simpleDTOConverterContext,
-			parentObjectEntry.getExternalReferenceCode(),
-			new ObjectEntry() {
-				{
-					objectEntryFolderId =
-						objectEntryFolder.getObjectEntryFolderId();
-					properties = HashMapBuilder.<String, Object>put(
-						"textObjectFieldName", RandomTestUtil.randomString()
-					).build();
-				}
-			},
-			oneToManyObjectRelationship, String.valueOf(groupId));
-		_defaultObjectEntryManager.addRelatedObjectEntry(
-			_simpleDTOConverterContext,
-			parentObjectEntry.getExternalReferenceCode(),
-			new ObjectEntry() {
-				{
-					objectEntryFolderId =
-						objectEntryFolder.getObjectEntryFolderId();
-					properties = HashMapBuilder.<String, Object>put(
-						"textObjectFieldName", RandomTestUtil.randomString()
-					).build();
-				}
-			},
-			oneToManyObjectRelationship, String.valueOf(groupId));
-
-		copiedParentObjectEntry = _defaultObjectEntryManager.copyObjectEntry(
-			_simpleDTOConverterContext, parentObjectEntry.getId(),
-			objectEntryFolder.getObjectEntryFolderId(), false);
-
-		page = _defaultObjectEntryManager.getRelatedObjectEntries(
-			_simpleDTOConverterContext, copiedParentObjectEntry.getId(),
-			oneToManyObjectRelationship, null);
-
-		objectEntries = page.getItems();
-
-		Assert.assertEquals(objectEntries.toString(), 2, objectEntries.size());
-
-		for (ObjectEntry copiedChildObjectEntry : page.getItems()) {
-			Status status = copiedChildObjectEntry.getStatus();
-
-			AssertUtils.assertEquals(
-				WorkflowConstants.STATUS_DRAFT, status.getCode());
-		}
-
-		page = _defaultObjectEntryManager.getRelatedObjectEntries(
-			_simpleDTOConverterContext, parentObjectEntry.getId(),
-			oneToManyObjectRelationship, null);
-
-		objectEntries = page.getItems();
-
-		Assert.assertEquals(objectEntries.toString(), 2, objectEntries.size());
-
-		// One to many relationship without inheritance
-
-		oneToManyObjectRelationship =
-			_objectRelationshipLocalService.updateObjectRelationship(
-				oneToManyObjectRelationship.getExternalReferenceCode(),
-				oneToManyObjectRelationship.getObjectRelationshipId(), 0,
-				oneToManyObjectRelationship.getDeletionType(), null, false,
-				oneToManyObjectRelationship.getLabelMap(), null);
-
-		copiedParentObjectEntry = _defaultObjectEntryManager.copyObjectEntry(
-			_simpleDTOConverterContext, parentObjectEntry.getId(),
-			objectEntryFolder.getObjectEntryFolderId(), false);
-
-		page = _defaultObjectEntryManager.getRelatedObjectEntries(
-			_simpleDTOConverterContext, copiedParentObjectEntry.getId(),
-			oneToManyObjectRelationship, null);
-
-		objectEntries = page.getItems();
-
-		Assert.assertEquals(objectEntries.toString(), 0, objectEntries.size());
+		_testCopyObjectEntryWithObjectRelationship(
+			childObjectDefinition, groupId, objectEntryFolder,
+			parentObjectDefinition, 1,
+			ObjectRelationshipConstants.TYPE_ONE_TO_ONE);
+		_testCopyObjectEntryWithObjectRelationship(
+			childObjectDefinition, groupId, objectEntryFolder,
+			parentObjectDefinition, 2,
+			ObjectRelationshipConstants.TYPE_ONE_TO_MANY);
 
 		objectDefinitionLocalService.deleteObjectDefinition(
 			childObjectDefinition.getObjectDefinitionId());
@@ -13238,6 +14289,24 @@ public class DefaultObjectEntryManagerImplTest
 		for (ObjectEntry objectEntry : page.getItems()) {
 			actualObjectEntryIds.add(objectEntry.getId());
 		}
+
+		Assert.assertEquals(
+			page.toString(), Arrays.asList(expectedObjectEntryIds),
+			actualObjectEntryIds);
+	}
+
+	private void
+			_testGetObjectEntriesFilterBySystemObjectRelationshipExternalReferenceCode(
+				String filterString, ObjectDefinition objectDefinition,
+				Long... expectedObjectEntryIds)
+		throws Exception {
+
+		Page<ObjectEntry> page = _defaultObjectEntryManager.getObjectEntries(
+			companyId, objectDefinition, null, null, dtoConverterContext,
+			filterString, null, null, null);
+
+		List<Long> actualObjectEntryIds = TransformUtil.transform(
+			page.getItems(), ObjectEntry::getId);
 
 		Assert.assertEquals(
 			page.toString(), Arrays.asList(expectedObjectEntryIds),

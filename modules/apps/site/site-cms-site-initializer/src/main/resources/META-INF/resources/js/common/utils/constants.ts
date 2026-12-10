@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: LGPL-2.1-or-later OR LicenseRef-Liferay-DXP-EULA-2.0.0-2023-06
  */
 
+export const DEPOT_CLASS_NAME = 'com.liferay.depot.model.DepotEntry';
 export const OBJECT_DEFINITION_CLASS_NAME =
 	'com.liferay.object.model.ObjectDefinition';
 export const OBJECT_ENTRY_CLASS_NAME = 'com.liferay.object.model.ObjectEntry';
@@ -20,6 +21,8 @@ export const ENTERPRISE_URL =
 export const ERC_MAX_LENGTH = 75;
 
 export const EXPIRING_SOON_THRESHOLD_DAYS = 7;
+
+export const FDS_EVENT_ACTION_PERFORMED = 'fds-action-performed';
 
 export const FDS_EVENT_DISPLAY_UPDATED = 'fds-display-updated';
 

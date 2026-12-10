@@ -26,8 +26,8 @@ public class FaroSearchTermsSectionFragmentRenderer
 	}
 
 	@Override
-	protected String getModule() {
-		return "{SearchTerms} from osb-faro-web/sites";
+	protected String getModule(HttpServletRequest httpServletRequest) {
+		return "{SearchTerms} from osb-faro-web";
 	}
 
 	@Override

@@ -86,25 +86,19 @@ public class MBDiscussionPermissionImpl extends BaseDiscussionPermission {
 		List<String> resourceActions = ResourceActionsUtil.getResourceActions(
 			className);
 
-		String modelActionId = actionId;
-
 		if (!resourceActions.contains(actionId)) {
-			modelActionId = _getModelActionId(actionId);
+			return true;
 		}
 
 		Boolean hasPermission = ModelResourcePermissionUtil.contains(
-			permissionChecker, groupId, className, classPK, modelActionId);
+			permissionChecker, groupId, className, classPK, actionId);
 
 		if (hasPermission != null) {
 			return hasPermission.booleanValue();
 		}
 
-		if (!resourceActions.contains(modelActionId)) {
-			return false;
-		}
-
 		return permissionChecker.hasPermission(
-			groupId, className, classPK, modelActionId);
+			groupId, className, classPK, actionId);
 	}
 
 	@Override
@@ -176,16 +170,6 @@ public class MBDiscussionPermissionImpl extends BaseDiscussionPermission {
 		}
 	}
 
-	private String _getModelActionId(String actionId) {
-		if (actionId.equals(ActionKeys.DELETE_DISCUSSION) ||
-			actionId.equals(ActionKeys.UPDATE_DISCUSSION)) {
-
-			return ActionKeys.UPDATE;
-		}
-
-		return ActionKeys.VIEW;
-	}
-
 	private boolean _hasPermission(
 			PermissionChecker permissionChecker, MBMessage message,
 			String actionId)
@@ -222,13 +206,52 @@ public class MBDiscussionPermissionImpl extends BaseDiscussionPermission {
 
 		if (message.isPending()) {
 			Boolean hasPermission = WorkflowPermissionUtil.hasPermission(
-				permissionChecker, message.getGroupId(),
+				permissionChecker, message.getCompanyId(), message.getGroupId(),
 				message.getWorkflowClassName(), message.getMessageId(),
 				actionId);
 
 			if (hasPermission != null) {
 				return hasPermission.booleanValue();
 			}
+		}
+
+		List<String> resourceActions = ResourceActionsUtil.getResourceActions(
+			className);
+
+		if ((actionId.equals(ActionKeys.DELETE_DISCUSSION) ||
+			 actionId.equals(ActionKeys.UPDATE_DISCUSSION)) &&
+			!resourceActions.contains(actionId)) {
+
+			if (_mbBanLocalService.hasBan(
+					message.getGroupId(), permissionChecker.getUserId())) {
+
+				return false;
+			}
+
+			if (!message.isDiscussion()) {
+				String messageActionId = ActionKeys.UPDATE;
+
+				if (actionId.equals(ActionKeys.DELETE_DISCUSSION)) {
+					messageActionId = ActionKeys.DELETE;
+				}
+
+				Boolean permission = ModelResourcePermissionUtil.contains(
+					permissionChecker, message.getGroupId(),
+					MBMessage.class.getName(), message.getMessageId(),
+					messageActionId);
+
+				if (permission != null) {
+					return permission.booleanValue();
+				}
+			}
+
+			if (permissionChecker.isSignedIn() &&
+				(permissionChecker.getUserId() == message.getUserId())) {
+
+				return true;
+			}
+
+			return permissionChecker.isGroupAdmin(message.getGroupId());
 		}
 
 		return hasPermission(

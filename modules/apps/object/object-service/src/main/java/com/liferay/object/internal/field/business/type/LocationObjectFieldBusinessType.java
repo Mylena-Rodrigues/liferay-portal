@@ -19,6 +19,7 @@ import com.liferay.object.model.ObjectEntry;
 import com.liferay.object.model.ObjectField;
 import com.liferay.object.rest.dto.v1_0.Coordinates;
 import com.liferay.object.rest.dto.v1_0.Location;
+import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.json.JSONFactory;
 import com.liferay.portal.kernel.json.JSONObject;
@@ -130,22 +131,12 @@ public class LocationObjectFieldBusinessType
 		throws PortalException {
 
 		if (objectField.isLocalized()) {
-			Map<String, Object> localizedValues = super.getLocalizedValues(
-				null, objectField, userId, values);
-
-			if (localizedValues == null) {
-				return null;
-			}
-
-			for (Map.Entry<String, Object> entry : localizedValues.entrySet()) {
-				localizedValues.put(
-					entry.getKey(), String.valueOf(entry.getValue()));
-			}
-
-			return localizedValues;
+			return getLocalizedValues(
+				null, objectField, userId, values, String::valueOf);
 		}
 
-		return values.get(objectField.getName());
+		return GetterUtil.getObject(
+			values.get(objectField.getName()), StringPool.BLANK);
 	}
 
 	@Override
@@ -159,20 +150,9 @@ public class LocationObjectFieldBusinessType
 			Map<String, Object> values)
 		throws PortalException {
 
-		Map<String, Object> localizedValues = super.getLocalizedValues(
-			groupId, objectField, userId, values);
-
-		if (localizedValues == null) {
-			return null;
-		}
-
-		for (Map.Entry<String, Object> entry : localizedValues.entrySet()) {
-			localizedValues.put(
-				entry.getKey(),
-				_getValue(groupId, objectField, entry.getValue()));
-		}
-
-		return localizedValues;
+		return getLocalizedValues(
+			groupId, objectField, userId, values,
+			value -> _getValue(groupId, objectField, value));
 	}
 
 	@Override
@@ -200,8 +180,12 @@ public class LocationObjectFieldBusinessType
 			Long groupId, ObjectField objectField, Object value)
 		throws PortalException {
 
-		if (Validator.isNull(value)) {
+		if (value == null) {
 			return null;
+		}
+
+		if (Validator.isNull(value)) {
+			return Collections.emptyMap();
 		}
 
 		try {

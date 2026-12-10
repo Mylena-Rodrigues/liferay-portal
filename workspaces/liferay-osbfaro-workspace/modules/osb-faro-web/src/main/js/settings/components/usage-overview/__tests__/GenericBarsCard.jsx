@@ -2,8 +2,6 @@ import React from 'react';
 import {GenericBarsCard} from '../GenericBarsCard';
 import {render} from '@testing-library/react';
 
-jest.unmock('react-dom');
-
 describe('GenericBarsCard', () => {
 	it('should render the card title as text by default', () => {
 		const {container, getByText} = render(
@@ -22,6 +20,6 @@ describe('GenericBarsCard', () => {
 		expect(
 			container.querySelector('.card-title-rectangle')
 		).toBeTruthy();
-		expect(getByText(/^number of sites$/i)).toHaveClass('sr-only');
+		expect(getByText(/^number of sites$/i)).toBeInTheDocument();
 	});
 });

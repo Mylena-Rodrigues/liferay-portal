@@ -111,6 +111,7 @@ import com.liferay.portal.kernel.service.RoleLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.ServiceContextThreadLocal;
 import com.liferay.portal.kernel.service.UserLocalService;
+import com.liferay.portal.kernel.service.WorkflowDefinitionLinkLocalService;
 import com.liferay.portal.kernel.template.TemplateConstants;
 import com.liferay.portal.kernel.test.AssertUtils;
 import com.liferay.portal.kernel.test.TestInfo;
@@ -962,6 +963,7 @@ public class JournalArticleLocalServiceTest {
 			journalArticle, "Test-2");
 
 		_testCopyArticle(journalArticle, " (Copy)", "-copy-");
+		_testCopyArticleWithWorkflowDefinitionLink(journalArticle);
 	}
 
 	@Test
@@ -1161,12 +1163,6 @@ public class JournalArticleLocalServiceTest {
 				ResourceConstants.SCOPE_INDIVIDUAL,
 				String.valueOf(newJournalArticle.getResourcePrimKey()));
 
-		Assert.assertEquals(
-			StringBundler.concat(
-				"Old resource permissions: ", oldResourcePermissions,
-				", new resource permissions: ", newResourcePermissions),
-			oldResourcePermissions.size(), newResourcePermissions.size());
-
 		for (int i = 0; i < oldResourcePermissions.size(); i++) {
 			ResourcePermission oldResourcePermission =
 				oldResourcePermissions.get(i);
@@ -1188,6 +1184,12 @@ public class JournalArticleLocalServiceTest {
 				oldResourcePermission.isViewActionId(),
 				newResourcePermission.isViewActionId());
 		}
+
+		Assert.assertEquals(
+			StringBundler.concat(
+				"Old resource permissions: ", oldResourcePermissions,
+				", new resource permissions: ", newResourcePermissions),
+			oldResourcePermissions.size(), newResourcePermissions.size());
 	}
 
 	@Test
@@ -2562,9 +2564,10 @@ public class JournalArticleLocalServiceTest {
 			_journalArticleLocalService.getArticlesByReviewDate(
 				_group.getCompanyId(), calendar.getTime(), new Date());
 
+		Assert.assertEquals(journalArticle, journalArticles.get(0));
+
 		Assert.assertEquals(
 			journalArticles.toString(), 1, journalArticles.size());
-		Assert.assertEquals(journalArticle, journalArticles.get(0));
 
 		_companyLocalService.deleteCompany(company);
 	}
@@ -2585,11 +2588,11 @@ public class JournalArticleLocalServiceTest {
 			content, LocaleUtil.US, new String[] {"name"},
 			new Locale[] {LocaleUtil.BRAZIL, LocaleUtil.US}, LocaleUtil.FRANCE);
 
-		Assert.assertEquals(
-			rootDynamicElements.toString(), 1, rootDynamicElements.size());
-
 		_assertDynamicContentElementLanguageId(
 			rootDynamicElements.get(0), LocaleUtil.US);
+
+		Assert.assertEquals(
+			rootDynamicElements.toString(), 1, rootDynamicElements.size());
 	}
 
 	@Test
@@ -2608,11 +2611,11 @@ public class JournalArticleLocalServiceTest {
 			content, LocaleUtil.US, new String[] {"name"},
 			new Locale[] {LocaleUtil.BRAZIL, LocaleUtil.US}, LocaleUtil.US);
 
-		Assert.assertEquals(
-			rootDynamicElements.toString(), 1, rootDynamicElements.size());
-
 		_assertDynamicContentElementLanguageId(
 			rootDynamicElements.get(0), LocaleUtil.US);
+
+		Assert.assertEquals(
+			rootDynamicElements.toString(), 1, rootDynamicElements.size());
 	}
 
 	@Test
@@ -2631,11 +2634,11 @@ public class JournalArticleLocalServiceTest {
 			content, LocaleUtil.US, new String[] {"name"},
 			new Locale[] {LocaleUtil.BRAZIL, LocaleUtil.US}, LocaleUtil.BRAZIL);
 
-		Assert.assertEquals(
-			rootDynamicElements.toString(), 1, rootDynamicElements.size());
-
 		_assertDynamicContentElementLanguageId(
 			rootDynamicElements.get(0), LocaleUtil.BRAZIL);
+
+		Assert.assertEquals(
+			rootDynamicElements.toString(), 1, rootDynamicElements.size());
 	}
 
 	@Test
@@ -2665,13 +2668,13 @@ public class JournalArticleLocalServiceTest {
 			new Locale[] {LocaleUtil.BRAZIL, LocaleUtil.SPAIN, LocaleUtil.US},
 			LocaleUtil.SPAIN);
 
-		Assert.assertEquals(
-			rootDynamicElements.toString(), 2, rootDynamicElements.size());
-
 		_assertDynamicContentElementLanguageId(
 			rootDynamicElements.get(0), LocaleUtil.SPAIN);
 		_assertDynamicContentElementLanguageId(
 			rootDynamicElements.get(1), LocaleUtil.US);
+
+		Assert.assertEquals(
+			rootDynamicElements.toString(), 2, rootDynamicElements.size());
 	}
 
 	@Test(expected = PortalException.class)
@@ -2750,9 +2753,10 @@ public class JournalArticleLocalServiceTest {
 		List<JournalArticle> journalArticles =
 			_journalArticleLocalService.getNoPermissionArticles();
 
+		Assert.assertEquals(journalArticle, journalArticles.get(0));
+
 		Assert.assertEquals(
 			journalArticles.toString(), 1, journalArticles.size());
-		Assert.assertEquals(journalArticle, journalArticles.get(0));
 	}
 
 	@Test
@@ -2866,9 +2870,9 @@ public class JournalArticleLocalServiceTest {
 
 		Set<Locale> availableLocales = ddmFormValues.getAvailableLocales();
 
+		Assert.assertFalse(availableLocales.contains(LocaleUtil.SPAIN));
 		Assert.assertEquals(
 			availableLocales.toString(), 1, availableLocales.size());
-		Assert.assertFalse(availableLocales.contains(LocaleUtil.SPAIN));
 
 		_validateDDMFormFieldValues(ddmFormValues.getDDMFormFieldValues());
 	}
@@ -2941,9 +2945,9 @@ public class JournalArticleLocalServiceTest {
 
 		Set<Locale> availableLocales = ddmFormValues.getAvailableLocales();
 
+		Assert.assertFalse(availableLocales.contains(LocaleUtil.SPAIN));
 		Assert.assertEquals(
 			availableLocales.toString(), 1, availableLocales.size());
-		Assert.assertFalse(availableLocales.contains(LocaleUtil.SPAIN));
 
 		_validateDDMFormFieldValues(ddmFormValues.getDDMFormFieldValues());
 	}
@@ -3566,22 +3570,22 @@ public class JournalArticleLocalServiceTest {
 		List<AssetLink> assetLinks = _assetLinkLocalService.getDirectLinks(
 			assetEntry.getEntryId(), false);
 
-		Assert.assertEquals(assetLinks.toString(), 1, assetLinks.size());
-
 		AssetLink assetLink = assetLinks.get(0);
 
 		Assert.assertEquals(assetLinkEntryId, assetLink.getEntryId2());
+
+		Assert.assertEquals(assetLinks.toString(), 1, assetLinks.size());
 	}
 
 	private void _assertAssetTagIds(long classPK, long assetTagId) {
 		List<AssetTag> assetTags = _assetTagLocalService.getTags(
 			JournalArticle.class.getName(), classPK);
 
-		Assert.assertEquals(assetTags.toString(), 1, assetTags.size());
-
 		AssetTag assetTag = assetTags.get(0);
 
 		Assert.assertEquals(assetTagId, assetTag.getTagId());
+
+		Assert.assertEquals(assetTags.toString(), 1, assetTags.size());
 	}
 
 	private void _assertDynamicContentElementLanguageId(
@@ -3590,15 +3594,15 @@ public class JournalArticleLocalServiceTest {
 		List<Element> dynamicContentElements = dynamicElement.elements(
 			"dynamic-content");
 
-		Assert.assertEquals(
-			dynamicContentElements.toString(), 1,
-			dynamicContentElements.size());
-
 		Element dymanicContentElement = dynamicContentElements.get(0);
 
 		Assert.assertEquals(
 			LocaleUtil.toLanguageId(locale),
 			dymanicContentElement.attributeValue("language-id"));
+
+		Assert.assertEquals(
+			dynamicContentElements.toString(), 1,
+			dynamicContentElements.size());
 	}
 
 	private void _assertGetArticleDisplayWithTemplateError(
@@ -3858,12 +3862,6 @@ public class JournalArticleLocalServiceTest {
 				ResourceConstants.SCOPE_INDIVIDUAL,
 				String.valueOf(journalArticle1.getResourcePrimKey()));
 
-		Assert.assertEquals(
-			StringBundler.concat(
-				"Old resource permissions: ", oldResourcePermissions,
-				", new resource permissions: ", newResourcePermissions),
-			oldResourcePermissions.size(), newResourcePermissions.size());
-
 		for (int i = 0; i < oldResourcePermissions.size(); i++) {
 			ResourcePermission oldResourcePermission =
 				oldResourcePermissions.get(i);
@@ -3886,6 +3884,41 @@ public class JournalArticleLocalServiceTest {
 				oldResourcePermission.isViewActionId(),
 				newResourcePermission.isViewActionId());
 		}
+
+		Assert.assertEquals(
+			StringBundler.concat(
+				"Old resource permissions: ", oldResourcePermissions,
+				", new resource permissions: ", newResourcePermissions),
+			oldResourcePermissions.size(), newResourcePermissions.size());
+	}
+
+	private void _testCopyArticleWithWorkflowDefinitionLink(
+			JournalArticle journalArticle)
+		throws Exception {
+
+		JournalArticle journalArticle1 =
+			_journalArticleLocalService.copyArticle(
+				journalArticle.getUserId(), journalArticle.getGroupId(),
+				journalArticle.getArticleId(), null, true,
+				journalArticle.getVersion());
+
+		Assert.assertEquals(
+			WorkflowConstants.STATUS_APPROVED, journalArticle1.getStatus());
+
+		_workflowDefinitionLinkLocalService.updateWorkflowDefinitionLink(
+			TestPropsValues.getUserId(), _group.getCompanyId(),
+			_group.getGroupId(), JournalFolder.class.getName(),
+			JournalFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+			JournalArticleConstants.DDM_STRUCTURE_ID_ALL, "Single Approver", 1);
+
+		JournalArticle journalArticle2 =
+			_journalArticleLocalService.copyArticle(
+				journalArticle.getUserId(), journalArticle.getGroupId(),
+				journalArticle.getArticleId(), null, true,
+				journalArticle.getVersion());
+
+		Assert.assertEquals(
+			WorkflowConstants.STATUS_DRAFT, journalArticle2.getStatus());
 	}
 
 	private String _toJSON(FileEntry fileEntry) {
@@ -3949,11 +3982,11 @@ public class JournalArticleLocalServiceTest {
 			if (value != null) {
 				Set<Locale> valueAvailableLocales = value.getAvailableLocales();
 
+				Assert.assertFalse(
+					valueAvailableLocales.contains(LocaleUtil.SPAIN));
 				Assert.assertEquals(
 					valueAvailableLocales.toString(), 1,
 					valueAvailableLocales.size());
-				Assert.assertFalse(
-					valueAvailableLocales.contains(LocaleUtil.SPAIN));
 
 				Assert.assertEquals(
 					value.getString(value.getDefaultLocale()),
@@ -4116,5 +4149,9 @@ public class JournalArticleLocalServiceTest {
 
 	@Inject
 	private UserLocalService _userLocalService;
+
+	@Inject
+	private WorkflowDefinitionLinkLocalService
+		_workflowDefinitionLinkLocalService;
 
 }

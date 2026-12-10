@@ -5,6 +5,10 @@
 
 package com.liferay.portal.security.audit.event.generators.internal.events.test;
 
+import com.liferay.account.constants.AccountConstants;
+import com.liferay.account.model.AccountEntry;
+import com.liferay.account.service.AccountEntryLocalService;
+import com.liferay.account.service.AccountEntryUserRelLocalService;
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
 import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.portal.kernel.audit.AuditMessage;
@@ -17,16 +21,19 @@ import com.liferay.portal.kernel.security.auth.CompanyThreadLocal;
 import com.liferay.portal.kernel.servlet.filters.invoker.InvokerFilterChain;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
+import com.liferay.portal.kernel.test.util.FeatureFlagTestUtil;
 import com.liferay.portal.kernel.test.util.PropsValuesTestUtil;
+import com.liferay.portal.kernel.test.util.RandomTestUtil;
+import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.util.ArrayUtil;
 import com.liferay.portal.kernel.util.PropsValues;
 import com.liferay.portal.kernel.util.WebKeys;
+import com.liferay.portal.kernel.workflow.WorkflowConstants;
 import com.liferay.portal.security.audit.AuditMessageProcessor;
 import com.liferay.portal.security.audit.event.generators.constants.EventTypes;
 import com.liferay.portal.security.auth.session.AuthenticatedSessionManagerUtil;
-import com.liferay.portal.test.rule.FeatureFlag;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 import com.liferay.portal.test.rule.PermissionCheckerMethodTestRule;
@@ -35,6 +42,7 @@ import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpSession;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Dictionary;
 import java.util.Hashtable;
 import java.util.List;
@@ -96,7 +104,99 @@ public class LoginPostActionTest {
 	}
 
 	@Test
-	public void testRunGeneratesOpaqueAuditSessionId() throws Exception {
+	public void testRun() throws Exception {
+		_testRunGeneratesOpaqueAuditSessionId();
+		_testRunKeepsAuditSessionIdAcrossRequests();
+		_testRunKeepsAuditSessionIdAcrossSessionRenewal();
+		_testRunSetsResourceAction();
+		_testRunSetsUserAccountEntryIds();
+	}
+
+	private AccountEntry _addAccountEntry() throws Exception {
+		AccountEntry accountEntry = _accountEntryLocalService.addAccountEntry(
+			RandomTestUtil.randomString(), TestPropsValues.getUserId(), 0,
+			RandomTestUtil.randomString(), RandomTestUtil.randomString(), null,
+			null, null, RandomTestUtil.randomString(),
+			AccountConstants.ACCOUNT_ENTRY_TYPE_BUSINESS,
+			WorkflowConstants.STATUS_APPROVED,
+			ServiceContextTestUtil.getServiceContext());
+
+		_accountEntries.add(accountEntry);
+
+		_accountEntryUserRelLocalService.addAccountEntryUserRel(
+			accountEntry.getAccountEntryId(), _user.getUserId());
+
+		return accountEntry;
+	}
+
+	private MockHttpServletRequest _createMockHttpServletRequest()
+		throws Exception {
+
+		MockHttpServletRequest mockHttpServletRequest =
+			new MockHttpServletRequest();
+
+		HttpSession httpSession = mockHttpServletRequest.getSession();
+
+		httpSession.setAttribute(WebKeys.USER_ID, _user.getUserId());
+
+		mockHttpServletRequest.setAttribute(
+			WebKeys.COMPANY_ID, TestPropsValues.getCompanyId());
+		mockHttpServletRequest.setAttribute(WebKeys.USER, _user);
+
+		return mockHttpServletRequest;
+	}
+
+	private AuditMessage _fetchAuditMessage(String eventType) {
+		for (AuditMessage auditMessage : _auditMessages) {
+			if (Objects.equals(auditMessage.getEventType(), eventType)) {
+				return auditMessage;
+			}
+		}
+
+		return null;
+	}
+
+	private String _getAuditSessionId(
+		MockHttpServletRequest mockHttpServletRequest) {
+
+		HttpSession httpSession = mockHttpServletRequest.getSession();
+
+		return (String)httpSession.getAttribute(WebKeys.AUDIT_SESSION_ID);
+	}
+
+	private void _run(MockHttpServletRequest mockHttpServletRequest)
+		throws Exception {
+
+		_auditMessages.clear();
+
+		try (SafeCloseable safeCloseable =
+				CompanyThreadLocal.setCompanyIdWithSafeCloseable(
+					TestPropsValues.getCompanyId())) {
+
+			_loginPostAction.run(
+				mockHttpServletRequest, new MockHttpServletResponse());
+		}
+	}
+
+	private void _testDoFilter(MockHttpServletRequest mockHttpServletRequest)
+		throws Exception {
+
+		try (SafeCloseable safeCloseable =
+				CompanyThreadLocal.setCompanyIdWithSafeCloseable(
+					TestPropsValues.getCompanyId())) {
+
+			InvokerFilterChain invokerFilterChain = new InvokerFilterChain(
+				(servletRequest, servletResponse) -> {
+				});
+
+			invokerFilterChain.addFilter(_filter);
+
+			invokerFilterChain.doFilter(
+				mockHttpServletRequest, new MockHttpServletResponse());
+		}
+	}
+
+	private void _testRunGeneratesOpaqueAuditSessionId() throws Exception {
 		MockHttpServletRequest mockHttpServletRequest1 =
 			_createMockHttpServletRequest();
 
@@ -118,8 +218,7 @@ public class LoginPostActionTest {
 		Assert.assertNotEquals(httpSession2.getId(), auditSessionId2);
 	}
 
-	@Test
-	public void testRunKeepsAuditSessionIdAcrossRequests() throws Exception {
+	private void _testRunKeepsAuditSessionIdAcrossRequests() throws Exception {
 		MockHttpServletRequest mockHttpServletRequest1 =
 			_createMockHttpServletRequest();
 
@@ -145,8 +244,7 @@ public class LoginPostActionTest {
 		Assert.assertEquals(auditSessionId, auditRequestContext.getSessionID());
 	}
 
-	@Test
-	public void testRunKeepsAuditSessionIdAcrossSessionRenewal()
+	private void _testRunKeepsAuditSessionIdAcrossSessionRenewal()
 		throws Exception {
 
 		MockHttpServletRequest mockHttpServletRequest =
@@ -203,84 +301,73 @@ public class LoginPostActionTest {
 		}
 	}
 
-	@FeatureFlag("LPD-96921")
-	@Test
-	public void testRunSetsResourceAction() throws Exception {
-		_run(_createMockHttpServletRequest());
+	private void _testRunSetsResourceAction() throws Exception {
+		try (SafeCloseable safeCloseable =
+				FeatureFlagTestUtil.setFeatureFlagsWithSafeCloseable(
+					true, "LPD-96921")) {
 
-		AuditMessage auditMessage = _fetchAuditMessage(EventTypes.LOGIN);
+			_run(_createMockHttpServletRequest());
 
-		Assert.assertEquals(
-			"instance.user.login", auditMessage.getResourceAction());
-		Assert.assertEquals("user", auditMessage.getResourceType());
-	}
+			AuditMessage auditMessage = _fetchAuditMessage(EventTypes.LOGIN);
 
-	private MockHttpServletRequest _createMockHttpServletRequest()
-		throws Exception {
-
-		MockHttpServletRequest mockHttpServletRequest =
-			new MockHttpServletRequest();
-
-		mockHttpServletRequest.setAttribute(
-			WebKeys.COMPANY_ID, TestPropsValues.getCompanyId());
-		mockHttpServletRequest.setAttribute(WebKeys.USER, _user);
-
-		HttpSession httpSession = mockHttpServletRequest.getSession();
-
-		httpSession.setAttribute(WebKeys.USER_ID, _user.getUserId());
-
-		return mockHttpServletRequest;
-	}
-
-	private AuditMessage _fetchAuditMessage(String eventType) {
-		for (AuditMessage auditMessage : _auditMessages) {
-			if (Objects.equals(auditMessage.getEventType(), eventType)) {
-				return auditMessage;
-			}
+			Assert.assertEquals(
+				"instance.user.login", auditMessage.getResourceAction());
+			Assert.assertEquals("user", auditMessage.getResourceType());
 		}
-
-		return null;
 	}
 
-	private String _getAuditSessionId(
-		MockHttpServletRequest mockHttpServletRequest) {
+	private void _testRunSetsUserAccountEntryIds() throws Exception {
+		try (SafeCloseable safeCloseable =
+				FeatureFlagTestUtil.setFeatureFlagsWithSafeCloseable(
+					true, "LPD-113659")) {
 
-		HttpSession httpSession = mockHttpServletRequest.getSession();
+			_run(_createMockHttpServletRequest());
 
-		return (String)httpSession.getAttribute(WebKeys.AUDIT_SESSION_ID);
-	}
+			AuditMessage auditMessage = _fetchAuditMessage(EventTypes.LOGIN);
 
-	private void _run(MockHttpServletRequest mockHttpServletRequest)
-		throws Exception {
+			Assert.assertArrayEquals(
+				new long[0], auditMessage.getUserAccountEntryIds());
 
-		_auditMessages.clear();
+			AccountEntry accountEntry1 = _addAccountEntry();
+			AccountEntry accountEntry2 = _addAccountEntry();
+
+			_run(_createMockHttpServletRequest());
+
+			auditMessage = _fetchAuditMessage(EventTypes.LOGIN);
+
+			long[] userAccountEntryIds = auditMessage.getUserAccountEntryIds();
+
+			Arrays.sort(userAccountEntryIds);
+
+			Assert.assertArrayEquals(
+				new long[] {
+					accountEntry1.getAccountEntryId(),
+					accountEntry2.getAccountEntryId()
+				},
+				userAccountEntryIds);
+		}
 
 		try (SafeCloseable safeCloseable =
-				CompanyThreadLocal.setCompanyIdWithSafeCloseable(
-					TestPropsValues.getCompanyId())) {
+				FeatureFlagTestUtil.setFeatureFlagsWithSafeCloseable(
+					false, "LPD-113659")) {
 
-			_loginPostAction.run(
-				mockHttpServletRequest, new MockHttpServletResponse());
+			_run(_createMockHttpServletRequest());
+
+			AuditMessage auditMessage = _fetchAuditMessage(EventTypes.LOGIN);
+
+			Assert.assertArrayEquals(
+				new long[0], auditMessage.getUserAccountEntryIds());
 		}
 	}
 
-	private void _testDoFilter(MockHttpServletRequest mockHttpServletRequest)
-		throws Exception {
+	@DeleteAfterTestRun
+	private final List<AccountEntry> _accountEntries = new ArrayList<>();
 
-		try (SafeCloseable safeCloseable =
-				CompanyThreadLocal.setCompanyIdWithSafeCloseable(
-					TestPropsValues.getCompanyId())) {
+	@Inject
+	private AccountEntryLocalService _accountEntryLocalService;
 
-			InvokerFilterChain invokerFilterChain = new InvokerFilterChain(
-				(servletRequest, servletResponse) -> {
-				});
-
-			invokerFilterChain.addFilter(_filter);
-
-			invokerFilterChain.doFilter(
-				mockHttpServletRequest, new MockHttpServletResponse());
-		}
-	}
+	@Inject
+	private AccountEntryUserRelLocalService _accountEntryUserRelLocalService;
 
 	private final List<AuditMessage> _auditMessages = new ArrayList<>();
 

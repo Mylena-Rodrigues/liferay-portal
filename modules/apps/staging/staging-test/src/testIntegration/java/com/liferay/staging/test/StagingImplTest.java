@@ -93,7 +93,6 @@ import com.liferay.portal.kernel.xml.Document;
 import com.liferay.portal.kernel.xml.Element;
 import com.liferay.portal.kernel.xml.SAXReaderUtil;
 import com.liferay.portal.kernel.zip.ZipReader;
-import com.liferay.portal.kernel.zip.ZipReaderFactory;
 import com.liferay.portal.test.log.LogCapture;
 import com.liferay.portal.test.log.LogEntry;
 import com.liferay.portal.test.log.LoggerTestUtil;
@@ -244,13 +243,13 @@ public class StagingImplTest {
 
 			List<LogEntry> logEntries = logCapture.getLogEntries();
 
-			Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
-
 			LogEntry logEntry = logEntries.get(0);
 
 			Assert.assertEquals(
 				"Unexpected error: " + exception.getMessage(),
 				logEntry.getMessage());
+
+			Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
 		}
 	}
 
@@ -814,9 +813,9 @@ public class StagingImplTest {
 
 		larFileNames.sort(null);
 
-		File larFile = new File(larFileNames.get(larFileNames.size() - 1));
+		File larFile = new File(larFileNames.getLast());
 
-		try (ZipReader zipReader = _zipReaderFactory.getZipReader(larFile)) {
+		try (ZipReader zipReader = new ZipReader(larFile)) {
 			PortletDataContext portletDataContext =
 				PortletDataContextFactoryUtil.createImportPortletDataContext(
 					_group.getCompanyId(), _group.getGroupId(), parameterMap,
@@ -1704,8 +1703,5 @@ public class StagingImplTest {
 
 	@Inject
 	private StagingLocalService _stagingLocalService;
-
-	@Inject
-	private ZipReaderFactory _zipReaderFactory;
 
 }

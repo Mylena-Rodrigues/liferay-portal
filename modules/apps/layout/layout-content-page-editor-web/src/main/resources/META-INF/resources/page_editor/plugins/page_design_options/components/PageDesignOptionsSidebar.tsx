@@ -23,7 +23,7 @@ import {
 import LayoutService, {
 	StyleBookTokenValueMap,
 } from '../../../app/services/LayoutService';
-import {isLaunchDraft} from '../../../app/utils/isLaunchDraft';
+import {isLaunchSetDraft} from '../../../app/utils/isLaunchSetDraft';
 import SidebarPanelHeader from '../../../common/components/SidebarPanelHeader';
 
 type StyleBook = {
@@ -45,9 +45,15 @@ export default function PageDesignOptionsSidebar() {
 	const masterLayoutPageTemplateEntryERC = useSelector(
 		(state) => state.masterLayout?.masterLayoutPageTemplateEntryERC
 	);
+	const masterLayoutPageTemplateEntryScopeERC = useSelector(
+		(state) => state.masterLayout?.masterLayoutPageTemplateEntryScopeERC
+	);
 
 	const onSelectMasterLayout = useCallback(
-		async (masterLayout: {masterLayoutPageTemplateEntryERC: string}) => {
+		async (masterLayout: {
+			masterLayoutPageTemplateEntryERC: string;
+			masterLayoutPageTemplateEntryScopeERC?: string;
+		}) => {
 			const {
 				styleBookEntryERC,
 				styleBookEntryScopeERC,
@@ -60,6 +66,8 @@ export default function PageDesignOptionsSidebar() {
 				changeMasterLayout({
 					masterLayoutPageTemplateEntryERC:
 						masterLayout.masterLayoutPageTemplateEntryERC,
+					masterLayoutPageTemplateEntryScopeERC:
+						masterLayout.masterLayoutPageTemplateEntryScopeERC,
 				})
 			);
 
@@ -142,6 +150,9 @@ export default function PageDesignOptionsSidebar() {
 						masterLayoutPageTemplateEntryERC={
 							masterLayoutPageTemplateEntryERC
 						}
+						masterLayoutPageTemplateEntryScopeERC={
+							masterLayoutPageTemplateEntryScopeERC
+						}
 						masterLayouts={config.masterLayouts}
 						onSelectMasterLayout={onSelectMasterLayout}
 					/>
@@ -165,6 +176,7 @@ export default function PageDesignOptionsSidebar() {
 		return result;
 	}, [
 		masterLayoutPageTemplateEntryERC,
+		masterLayoutPageTemplateEntryScopeERC,
 		onSelectMasterLayout,
 		onSelectStyleBook,
 		selectedStyleBook,
@@ -180,7 +192,7 @@ export default function PageDesignOptionsSidebar() {
 			<SidebarPanelHeader
 				iconRight={
 					config.lookAndFeelURL &&
-					!isLaunchDraft() && (
+					!isLaunchSetDraft() && (
 						<ClayLink
 							displayType="secondary"
 							href={config.lookAndFeelURL}

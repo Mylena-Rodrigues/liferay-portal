@@ -7,6 +7,8 @@ package com.liferay.osb.faro.web.internal.fragment.renderer;
 
 import com.liferay.fragment.renderer.FragmentRenderer;
 
+import jakarta.servlet.http.HttpServletRequest;
+
 import org.osgi.service.component.annotations.Component;
 
 /**
@@ -14,7 +16,7 @@ import org.osgi.service.component.annotations.Component;
  */
 @Component(service = FragmentRenderer.class)
 public class FaroWorkspaceSettingsSectionFragmentRenderer
-	extends BaseSettingsSectionFragmentRenderer {
+	extends BaseSectionFragmentRenderer {
 
 	@Override
 	protected String getLabelKey() {
@@ -22,8 +24,8 @@ public class FaroWorkspaceSettingsSectionFragmentRenderer
 	}
 
 	@Override
-	protected String getModule() {
-		return "{WorkspaceSettings} from osb-faro-web/settings";
+	protected String getModule(HttpServletRequest httpServletRequest) {
+		return "{WorkspaceSettings} from osb-faro-web";
 	}
 
 }

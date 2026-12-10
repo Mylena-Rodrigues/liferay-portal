@@ -365,8 +365,7 @@ public class LayoutStructureRenderer {
 
 			jspWriter.write("</div>");
 
-			collectionStyledLayoutStructureItemIds.remove(
-				collectionStyledLayoutStructureItemIds.size() - 1);
+			collectionStyledLayoutStructureItemIds.removeLast();
 
 			return;
 		}
@@ -420,8 +419,7 @@ public class LayoutStructureRenderer {
 
 				jspWriter.write("</div>");
 
-				collectionStyledLayoutStructureItemIds.remove(
-					collectionStyledLayoutStructureItemIds.size() - 1);
+				collectionStyledLayoutStructureItemIds.removeLast();
 
 				return;
 			}
@@ -527,8 +525,7 @@ public class LayoutStructureRenderer {
 
 		jspWriter.write("</div>");
 
-		collectionStyledLayoutStructureItemIds.remove(
-			collectionStyledLayoutStructureItemIds.size() - 1);
+		collectionStyledLayoutStructureItemIds.removeLast();
 	}
 
 	private void _renderCollectionStyledLayoutStructureItem(
@@ -1126,7 +1123,7 @@ public class LayoutStructureRenderer {
 					_renderFormRelationshipStyledLayoutStructureItemContent(
 						formRelationshipStyledLayoutStructureItem,
 						formRelationshipStyledLayoutStructureItemContentId,
-						infoForm, null);
+						infoForm);
 				}
 
 				for (InfoItemEntry infoItemEntry : infoItemEntries) {
@@ -1154,7 +1151,7 @@ public class LayoutStructureRenderer {
 					_renderFormRelationshipStyledLayoutStructureItemContent(
 						formRelationshipStyledLayoutStructureItem,
 						formRelationshipStyledLayoutStructureItemContentId,
-						infoForm, relatedLayoutDisplayPageObjectProvider);
+						infoForm);
 				}
 			}
 			else if (ListUtil.isEmpty(
@@ -1163,7 +1160,7 @@ public class LayoutStructureRenderer {
 				_renderFormRelationshipStyledLayoutStructureItemContent(
 					formRelationshipStyledLayoutStructureItem,
 					formRelationshipStyledLayoutStructureItemContentId,
-					infoForm, null);
+					infoForm);
 			}
 			else {
 				for (LayoutDisplayPageObjectProvider<?>
@@ -1188,7 +1185,7 @@ public class LayoutStructureRenderer {
 					_renderFormRelationshipStyledLayoutStructureItemContent(
 						formRelationshipStyledLayoutStructureItem,
 						formRelationshipStyledLayoutStructureItemContentId,
-						infoForm, relatedLayoutDisplayPageObjectProvider);
+						infoForm);
 				}
 			}
 
@@ -1265,9 +1262,7 @@ public class LayoutStructureRenderer {
 			FormRelationshipStyledLayoutStructureItem
 				formRelationshipStyledLayoutStructureItem,
 			String formRelationshipStyledLayoutStructureItemContentId,
-			InfoForm infoForm,
-			LayoutDisplayPageObjectProvider<?>
-				relatedLayoutDisplayPageObjectProvider)
+			InfoForm infoForm)
 		throws Exception {
 
 		JspWriter jspWriter = _pageContext.getOut();
@@ -1283,22 +1278,9 @@ public class LayoutStructureRenderer {
 		removeButtonTag.setBorderless(true);
 		removeButtonTag.setCssClass("d-none lfr-portal-tooltip mt-2");
 		removeButtonTag.setDisplayType("secondary");
-
-		if (relatedLayoutDisplayPageObjectProvider != null) {
-			removeButtonTag.setDynamicAttribute(
-				StringPool.BLANK, "data-classname",
-				relatedLayoutDisplayPageObjectProvider.getClassName());
-
-			removeButtonTag.setDynamicAttribute(
-				StringPool.BLANK, "data-external-reference-code",
-				relatedLayoutDisplayPageObjectProvider.
-					getExternalReferenceCode());
-		}
-
 		removeButtonTag.setDynamicAttribute(
 			StringPool.BLANK, "title",
 			LanguageUtil.get(_httpServletRequest, "remove"));
-
 		removeButtonTag.setIcon("times-circle");
 		removeButtonTag.setSmall(true);
 

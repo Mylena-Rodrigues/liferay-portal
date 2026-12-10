@@ -109,10 +109,10 @@ import com.liferay.portal.kernel.service.permission.LayoutPermission;
 import com.liferay.portal.kernel.servlet.ServletContextPool;
 import com.liferay.portal.kernel.servlet.taglib.DynamicInclude;
 import com.liferay.portal.kernel.test.TestInfo;
-import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.util.FeatureFlagTestUtil;
 import com.liferay.portal.kernel.test.util.GroupTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
+import com.liferay.portal.kernel.test.util.RoleTestUtil;
 import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.test.util.UserTestUtil;
@@ -139,10 +139,9 @@ import com.liferay.portal.test.log.LogEntry;
 import com.liferay.portal.test.log.LoggerTestUtil;
 import com.liferay.portal.test.rule.FeatureFlag;
 import com.liferay.portal.test.rule.Inject;
-import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 import com.liferay.portal.test.rule.PermissionCheckerMethodTestRule;
 import com.liferay.portal.vulcan.accept.language.AcceptLanguage;
-import com.liferay.portal.vulcan.crud.VulcanCRUDItemDelegate;
+import com.liferay.portal.vulcan.crud.VulcanCRUDItemDelegateBuilder.VulcanCRUDItemDelegateSafeCloseable;
 import com.liferay.portal.vulcan.crud.VulcanCRUDItemDelegateBuilderRegistry;
 import com.liferay.segments.constants.SegmentsEntryConstants;
 import com.liferay.segments.constants.SegmentsExperienceConstants;
@@ -205,10 +204,9 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 
 	@ClassRule
 	@Rule
-	public static final AggregateTestRule aggregateTestRule =
-		new AggregateTestRule(
-			new LiferayIntegrationTestRule(),
-			PermissionCheckerMethodTestRule.INSTANCE);
+	public static final PermissionCheckerMethodTestRule
+		permissionCheckerMethodTestRule =
+			PermissionCheckerMethodTestRule.INSTANCE;
 
 	@Before
 	@Override
@@ -226,6 +224,9 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 
 		sitePageResource = builder.authentication(
 			"test@liferay.com", PropsValues.DEFAULT_ADMIN_PASSWORD
+		).endpoint(
+			testCompany.getVirtualHostname(),
+			PortalUtil.getPortalServerPort(false), "http"
 		).header(
 			"X-Liferay-Accept-All-Languages", "true"
 		).locale(
@@ -247,7 +248,9 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 	@FeatureFlag("LPD-57283")
 	@Override
 	@Test
-	@TestInfo({"LPD-67244", "LPD-75168", "LPD-75364", "LPD-108819"})
+	@TestInfo(
+		{"LPD-67244", "LPD-75168", "LPD-75364", "LPD-108819", "LPD-116117"}
+	)
 	public void testGetSiteSitePage() throws Exception {
 		super.testGetSiteSitePage();
 
@@ -260,6 +263,7 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 		_testGetSiteSitePageWithInvalidFriendlyURL();
 		_testGetSiteSitePageWithLocalization();
 		_testGetSiteSitePageWithMasterPage();
+		_testGetSiteSitePageWithPagePermissions();
 		_testGetSiteSitePageWithoutPermissions();
 	}
 
@@ -427,7 +431,7 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 
 	@Override
 	@Test
-	@TestInfo("LPD-35928")
+	@TestInfo({"LPD-35928", "LPD-116117"})
 	public void testGetSiteSitePagesPage() throws Exception {
 		Page<SitePage> sitePagePage = sitePageResource.getSiteSitePagesPage(
 			testGroup.getGroupId(), null, null, null, null, null);
@@ -437,6 +441,7 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 			sitePagePage.getTotalCount());
 
 		_testGetSiteSitePagesPagePageSet();
+		_testGetSiteSitePagesPageWithPagePermissions();
 	}
 
 	@Ignore
@@ -524,15 +529,19 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 		SitePage postSitePage = testPostSiteSitePage_addSitePage(
 			randomSitePage());
 
-		VulcanCRUDItemDelegate vulcanCRUDItemDelegate =
-			_getVulcanCRUDItemDelegate(LocaleUtil.getDefault());
+		try (VulcanCRUDItemDelegateSafeCloseable<?>
+				vulcanCRUDItemDelegateSafeCloseable =
+					_getVulcanCRUDItemDelegateWithSafeCloseable(
+						LocaleUtil.getDefault())) {
 
-		assertEquals(
-			sitePageResource.getSiteSitePage(
-				testGroup.getGroupId(), postSitePage.getFriendlyUrlPath()),
-			SitePageSerDes.toDTO(
-				String.valueOf(
-					vulcanCRUDItemDelegate.getItem(postSitePage.getId()))));
+			assertEquals(
+				sitePageResource.getSiteSitePage(
+					testGroup.getGroupId(), postSitePage.getFriendlyUrlPath()),
+				SitePageSerDes.toDTO(
+					String.valueOf(
+						vulcanCRUDItemDelegateSafeCloseable.getItem(
+							postSitePage.getId()))));
+		}
 
 		// Different locale
 
@@ -557,14 +566,19 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 			LocaleUtil.SPAIN
 		).build();
 
-		vulcanCRUDItemDelegate = _getVulcanCRUDItemDelegate(LocaleUtil.SPAIN);
+		try (VulcanCRUDItemDelegateSafeCloseable<?>
+				vulcanCRUDItemDelegateSafeCloseable =
+					_getVulcanCRUDItemDelegateWithSafeCloseable(
+						LocaleUtil.SPAIN)) {
 
-		assertEquals(
-			spainSitePageResource.getSiteSitePage(
-				testGroup.getGroupId(), postSitePage.getFriendlyUrlPath()),
-			SitePageSerDes.toDTO(
-				String.valueOf(
-					vulcanCRUDItemDelegate.getItem(postSitePage.getId()))));
+			assertEquals(
+				spainSitePageResource.getSiteSitePage(
+					testGroup.getGroupId(), postSitePage.getFriendlyUrlPath()),
+				SitePageSerDes.toDTO(
+					String.valueOf(
+						vulcanCRUDItemDelegateSafeCloseable.getItem(
+							postSitePage.getId()))));
+		}
 	}
 
 	@Override
@@ -697,7 +711,20 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 		return StringPool.FORWARD_SLASH + urlTitle;
 	}
 
-	private VulcanCRUDItemDelegate _getVulcanCRUDItemDelegate(Locale locale)
+	private SitePageResource _getSitePageResource(String password, User user) {
+		return SitePageResource.builder(
+		).authentication(
+			user.getEmailAddress(), password
+		).endpoint(
+			testCompany.getVirtualHostname(),
+			PortalUtil.getPortalServerPort(false), "http"
+		).locale(
+			LocaleUtil.getDefault()
+		).build();
+	}
+
+	private VulcanCRUDItemDelegateSafeCloseable<?>
+			_getVulcanCRUDItemDelegateWithSafeCloseable(Locale locale)
 		throws Exception {
 
 		return _vulcanCRUDItemDelegateBuilderRegistry.builder(
@@ -865,7 +892,7 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 			}
 		).user(
 			UserTestUtil.getAdminUser(testCompany.getCompanyId())
-		).build();
+		).buildWithSafeCloseable();
 	}
 
 	private void _testGetSiteSitePageRenderedPage() throws Exception {
@@ -927,6 +954,9 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 		SitePageResource sitePageResource = SitePageResource.builder(
 		).authentication(
 			"test@liferay.com", PropsValues.DEFAULT_ADMIN_PASSWORD
+		).endpoint(
+			testCompany.getVirtualHostname(),
+			PortalUtil.getPortalServerPort(false), "http"
 		).locale(
 			locale
 		).build();
@@ -1198,6 +1228,9 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 		SitePageResource sitePageResource = SitePageResource.builder(
 		).authentication(
 			"test@liferay.com", PropsValues.DEFAULT_ADMIN_PASSWORD
+		).endpoint(
+			testCompany.getVirtualHostname(),
+			PortalUtil.getPortalServerPort(false), "http"
 		).header(
 			"X-Liferay-Accept-All-Languages", "true"
 		).locale(
@@ -1224,6 +1257,39 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 			layout.getFriendlyURL(),
 			layoutPageTemplateEntry.getLayoutPageTemplateEntryKey(),
 			layoutPageTemplateEntry.getName());
+	}
+
+	private void _testGetSiteSitePageWithPagePermissions() throws Exception {
+		String password = RandomTestUtil.randomString();
+
+		User user = UserTestUtil.addUser(testCompany, password);
+
+		SitePageResource userSitePageResource = _getSitePageResource(
+			password, user);
+
+		Layout layout = LayoutTestUtil.addTypePortletLayout(testGroup);
+
+		String friendlyURL = layout.getFriendlyURL();
+
+		SitePage sitePage = userSitePageResource.getSiteSitePage(
+			testGroup.getGroupId(), friendlyURL.substring(1));
+
+		Assert.assertNull(sitePage.getPagePermissions());
+
+		Role role = RoleTestUtil.addRole(RoleConstants.TYPE_REGULAR);
+
+		_resourcePermissionLocalService.setResourcePermissions(
+			layout.getCompanyId(), Layout.class.getName(),
+			ResourceConstants.SCOPE_INDIVIDUAL,
+			String.valueOf(layout.getPlid()), role.getRoleId(),
+			new String[] {ActionKeys.PERMISSIONS});
+
+		_roleLocalService.addUserRole(user.getUserId(), role.getRoleId());
+
+		sitePage = userSitePageResource.getSiteSitePage(
+			testGroup.getGroupId(), friendlyURL.substring(1));
+
+		Assert.assertFalse(ArrayUtil.isEmpty(sitePage.getPagePermissions()));
 	}
 
 	private void _testGetSiteSitePageWithoutPermissions() throws Exception {
@@ -1264,6 +1330,9 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 
 		SitePageResource noPermissionsSitePageResource = builder.authentication(
 			user.getEmailAddress(), user.getPasswordUnencrypted()
+		).endpoint(
+			testCompany.getVirtualHostname(),
+			PortalUtil.getPortalServerPort(false), "http"
 		).header(
 			"X-Liferay-Accept-All-Languages", "true"
 		).locale(
@@ -1304,6 +1373,46 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 			sitePagePage.getItems(), SitePage::getPageType);
 
 		Assert.assertTrue(pageTypes.contains("Page Set"));
+	}
+
+	private void _testGetSiteSitePagesPageWithPagePermissions()
+		throws Exception {
+
+		String password = RandomTestUtil.randomString();
+
+		User user = UserTestUtil.addUser(testCompany, password);
+
+		SitePageResource userSitePageResource = _getSitePageResource(
+			password, user);
+
+		Layout layout = LayoutTestUtil.addTypePortletLayout(testGroup);
+
+		Page<SitePage> sitePagesPage =
+			userSitePageResource.getSiteSitePagesPage(
+				testGroup.getGroupId(), layout.getName(LocaleUtil.getDefault()),
+				null, null, null, null);
+
+		SitePage sitePage = sitePagesPage.fetchFirstItem();
+
+		Assert.assertNull(sitePage.getPagePermissions());
+
+		Role role = RoleTestUtil.addRole(RoleConstants.TYPE_REGULAR);
+
+		_resourcePermissionLocalService.setResourcePermissions(
+			layout.getCompanyId(), Layout.class.getName(),
+			ResourceConstants.SCOPE_INDIVIDUAL,
+			String.valueOf(layout.getPlid()), role.getRoleId(),
+			new String[] {ActionKeys.PERMISSIONS});
+
+		_roleLocalService.addUserRole(user.getUserId(), role.getRoleId());
+
+		sitePagesPage = userSitePageResource.getSiteSitePagesPage(
+			testGroup.getGroupId(), layout.getName(LocaleUtil.getDefault()),
+			null, null, null, null);
+
+		sitePage = sitePagesPage.fetchFirstItem();
+
+		Assert.assertFalse(ArrayUtil.isEmpty(sitePage.getPagePermissions()));
 	}
 
 	private void _testPostSiteSitePageFailureDuplicateFriendlyURL()
@@ -1556,12 +1665,12 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 
 			List<LogEntry> logEntries = logCapture.getLogEntries();
 
-			Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
-
 			LogEntry logEntry = logEntries.get(0);
 
 			Assert.assertEquals(
 				"Unable to get parent layout", logEntry.getMessage());
+
+			Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
 		}
 	}
 
@@ -1688,9 +1797,9 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 
 		Assert.assertNotNull(pageElements);
 
-		Assert.assertEquals(pageElements.toString(), 1, pageElements.length);
-
 		PageElement actualFragmentPageElement = pageElements[0];
+
+		Assert.assertEquals(pageElements.toString(), 1, pageElements.length);
 
 		JSONObject originalDefinitionJSONObject =
 			(JSONObject)originalFragmentPageElement.getDefinition();
@@ -1933,13 +2042,13 @@ public class SitePageResourceTest extends BaseSitePageResourceTestCase {
 
 			String[] actionKeys = pagePermission.getActionKeys();
 
-			Assert.assertEquals(
-				actionIdsSet.toString(), actionKeys.length,
-				actionIdsSet.size());
-
 			for (String actionKey : actionKeys) {
 				Assert.assertTrue(actionIdsSet.contains(actionKey));
 			}
+
+			Assert.assertEquals(
+				actionIdsSet.toString(), actionKeys.length,
+				actionIdsSet.size());
 		}
 	}
 

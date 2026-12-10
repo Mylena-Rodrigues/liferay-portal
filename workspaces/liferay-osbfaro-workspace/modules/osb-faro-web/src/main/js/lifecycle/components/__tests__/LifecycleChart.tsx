@@ -1,13 +1,11 @@
 import LifecycleChart from '../LifecycleChart';
 import React from 'react';
-import {cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen} from 'test/render';
 import {ILifecycleStage} from 'lifecycle/utils/types';
 import {
 	LifecycleContextProvider,
 	useLifecycle,
 } from '../../context/LifecycleContext';
-
-jest.unmock('react-dom');
 
 let stageCount = 0;
 

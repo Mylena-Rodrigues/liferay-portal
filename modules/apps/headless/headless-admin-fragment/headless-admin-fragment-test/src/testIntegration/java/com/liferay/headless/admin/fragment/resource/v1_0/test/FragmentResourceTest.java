@@ -17,7 +17,9 @@ import com.liferay.dynamic.data.mapping.model.DDMForm;
 import com.liferay.dynamic.data.mapping.model.DDMStructure;
 import com.liferay.dynamic.data.mapping.test.util.DDMFormTestUtil;
 import com.liferay.dynamic.data.mapping.test.util.DDMStructureTestUtil;
+import com.liferay.exportimport.kernel.lar.ExportImportThreadLocal;
 import com.liferay.exportimport.test.util.LazyReferencingTestUtil;
+import com.liferay.fragment.constants.FragmentPortletKeys;
 import com.liferay.fragment.model.FragmentCollection;
 import com.liferay.fragment.model.FragmentEntry;
 import com.liferay.fragment.model.FragmentEntryVersion;
@@ -60,6 +62,7 @@ import com.liferay.object.test.util.ObjectDefinitionTestUtil;
 import com.liferay.petra.function.UnsafeFunction;
 import com.liferay.petra.function.UnsafeRunnable;
 import com.liferay.petra.io.StreamUtil;
+import com.liferay.petra.lang.CentralizedThreadLocal;
 import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
@@ -79,8 +82,8 @@ import com.liferay.portal.kernel.service.LayoutLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.UserLocalService;
 import com.liferay.portal.kernel.servlet.HttpHeaders;
+import com.liferay.portal.kernel.test.ReflectionTestUtil;
 import com.liferay.portal.kernel.test.TestInfo;
-import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
 import com.liferay.portal.kernel.test.util.GroupTestUtil;
 import com.liferay.portal.kernel.test.util.HTTPTestUtil;
@@ -106,7 +109,6 @@ import com.liferay.portal.test.log.LogEntry;
 import com.liferay.portal.test.log.LoggerTestUtil;
 import com.liferay.portal.test.rule.FeatureFlag;
 import com.liferay.portal.test.rule.Inject;
-import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 import com.liferay.portal.test.rule.PermissionCheckerMethodTestRule;
 import com.liferay.portal.vulcan.util.TransformUtil;
 import com.liferay.site.navigation.menu.item.layout.constants.SiteNavigationMenuItemTypeConstants;
@@ -136,6 +138,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.zip.ZipInputStream;
 
 import org.junit.AfterClass;
@@ -158,10 +161,9 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 
 	@ClassRule
 	@Rule
-	public static final AggregateTestRule aggregateTestRule =
-		new AggregateTestRule(
-			new LiferayIntegrationTestRule(),
-			PermissionCheckerMethodTestRule.INSTANCE);
+	public static final PermissionCheckerMethodTestRule
+		permissionCheckerMethodTestRule =
+			PermissionCheckerMethodTestRule.INSTANCE;
 
 	@BeforeClass
 	public static void setUpClass() throws Exception {
@@ -242,7 +244,7 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 			"LPD-88395", "LPD-88489", "LPD-95281", "LPD-103947", "LPD-107082",
 			"LPD-107083", "LPD-107084", "LPD-107085", "LPD-107086",
 			"LPD-107087", "LPD-107088", "LPD-107185", "LPD-107186",
-			"LPD-107187", "LPD-107188", "LPD-107189"
+			"LPD-107187", "LPD-107188", "LPD-107189", "LPD-119423"
 		}
 	)
 	public void testGetSiteFragment() throws Exception {
@@ -254,6 +256,7 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 		_testGetSiteFragmentApprovedConfigurationMalformedProblemException();
 		_testGetSiteFragmentDraft();
 		_testGetSiteFragmentFragmentSet();
+		_testGetSiteFragmentMarketplace();
 		_testGetSiteFragmentThumbnailURLReference();
 		_testGetSiteFragmentWithFormFragment();
 		_testGetSiteFragmentWithoutPermissionsProblemException();
@@ -261,12 +264,13 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 
 	@Override
 	@Test
-	@TestInfo("LPD-88395")
+	@TestInfo({"LPD-88395", "LPD-119424"})
 	public void testGetSiteFragmentSetFragmentsPage() throws Exception {
 		super.testGetSiteFragmentSetFragmentsPage();
 
 		_testGetSiteFragmentSetFragmentsPageWithNonexistentFragmentSet();
 		_testGetSiteFragmentSetFragmentsPageWithoutPermissions();
+		_testGetSiteFragmentSetFragmentsPageWithStagingPublication();
 		_testGetSiteFragmentSetFragmentsPageWithStatus();
 	}
 
@@ -289,7 +293,7 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 			"LPD-107083", "LPD-107084", "LPD-107085", "LPD-107086",
 			"LPD-107087", "LPD-107088", "LPD-107149", "LPD-107185",
 			"LPD-107186", "LPD-107187", "LPD-107188", "LPD-107189",
-			"LPD-107706", "LPD-107754"
+			"LPD-107706", "LPD-107754", "LPD-119225"
 		}
 	)
 	public void testPostSiteFragment() throws Exception {
@@ -319,6 +323,7 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 		_testPostSiteFragmentNameInvalidProblemException();
 		_testPostSiteFragmentThumbnailURLReferenceExternalReferenceCode();
 		_testPostSiteFragmentThumbnailURLReferenceExternalReferenceCodeAndFileBase64();
+		_testPostSiteFragmentThumbnailURLReferenceExternalReferenceCodeDifferentRepositoryProblemException();
 		_testPostSiteFragmentThumbnailURLReferenceExternalReferenceCodeEmptyAndFileBase64();
 		_testPostSiteFragmentThumbnailURLReferenceExternalReferenceCodeNullAndFileBase64();
 		_testPostSiteFragmentThumbnailURLReferenceExternalReferenceCodeNullAndURL();
@@ -334,12 +339,13 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 
 	@Override
 	@Test
-	@TestInfo({"LPD-88395", "LPD-95281"})
+	@TestInfo({"LPD-88395", "LPD-95281", "LPD-119225"})
 	public void testPostSiteFragmentSetFragment() throws Exception {
 		super.testPostSiteFragmentSetFragment();
 
 		_testPostSiteFragmentSetFragmentApproved();
 		_testPostSiteFragmentSetFragmentApprovedAndDraft();
+		_testPostSiteFragmentSetFragmentApprovedHTMLInvalidProblemException();
 		_testPostSiteFragmentSetFragmentDraft();
 		_testPostSiteFragmentSetFragmentDuplicateExternalReferenceCodeProblemException();
 		_testPostSiteFragmentSetFragmentDuplicateKeyProblemException();
@@ -361,7 +367,7 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 			"LPD-107083", "LPD-107084", "LPD-107085", "LPD-107086",
 			"LPD-107087", "LPD-107088", "LPD-107149", "LPD-107185",
 			"LPD-107186", "LPD-107187", "LPD-107188", "LPD-107189",
-			"LPD-107706", "LPD-107754"
+			"LPD-107706", "LPD-107754", "LPD-119225"
 		}
 	)
 	public void testPutSiteFragment() throws Exception {
@@ -592,7 +598,7 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 
 	private FileEntry _addPortletFileEntry(String fileName) throws Exception {
 		Repository repository = _portletFileRepository.addPortletRepository(
-			testGroup.getGroupId(), RandomTestUtil.randomString(),
+			testGroup.getGroupId(), FragmentPortletKeys.FRAGMENT,
 			ServiceContextTestUtil.getServiceContext(
 				testGroup, TestPropsValues.getUserId()));
 
@@ -601,7 +607,7 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 		return _portletFileRepository.addPortletFileEntry(
 			null, testGroup.getGroupId(), TestPropsValues.getUserId(),
 			FragmentEntry.class.getName(), RandomTestUtil.randomLong(),
-			RandomTestUtil.randomString(), repository.getDlFolderId(),
+			FragmentPortletKeys.FRAGMENT, repository.getDlFolderId(),
 			clazz.getResourceAsStream("dependencies/" + fileName),
 			RandomTestUtil.randomString() + ".png", ContentTypes.IMAGE_PNG,
 			false);
@@ -1241,6 +1247,10 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 			"\" type=\"text\"></lfr-editable>");
 	}
 
+	private String _getHTMLWithInvalidFreeMarker() {
+		return "<div>${</div>";
+	}
+
 	private FragmentResource _getUserWithoutPermissionsFragmentResource()
 		throws Exception {
 
@@ -1590,6 +1600,28 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 		return StringUtil.replace(configuration, "${", "}", valuesMap);
 	}
 
+	private <T> SafeCloseable _setExportImportThreadLocalWithSafeCloseable(
+		String fieldName, T value) {
+
+		CentralizedThreadLocal<T> centralizedThreadLocal =
+			ReflectionTestUtil.getFieldValue(
+				ExportImportThreadLocal.class, fieldName);
+
+		T originalValue = centralizedThreadLocal.get();
+
+		centralizedThreadLocal.set(value);
+
+		Supplier<T> originalSupplier = ReflectionTestUtil.getAndSetFieldValue(
+			centralizedThreadLocal, "_supplier", () -> value);
+
+		return () -> {
+			centralizedThreadLocal.set(originalValue);
+
+			ReflectionTestUtil.setFieldValue(
+				centralizedThreadLocal, "_supplier", originalSupplier);
+		};
+	}
+
 	private void _testBatchEngineDeleteImportTask() throws Exception {
 		BasicFragment basicFragment1 =
 			(BasicFragment)_postSiteFragmentSetFragment(randomFragment());
@@ -1668,7 +1700,7 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 		HttpInvoker.HttpResponse httpResponse =
 			importTaskResource.deleteImportTaskHttpResponse(
 				"com.liferay.headless.admin.fragment.dto.v1_0.Fragment", null,
-				null, null, null, JSONUtil.putAll((Object[])jsonObjects));
+				null, null, null, null, JSONUtil.putAll((Object[])jsonObjects));
 
 		Assert.assertEquals(expectedStatusCode, httpResponse.getStatusCode());
 
@@ -1731,7 +1763,7 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 			HttpInvoker.HttpResponse httpResponse =
 				importTaskResource.deleteImportTaskHttpResponse(
 					"com.liferay.headless.admin.fragment.dto.v1_0.Fragment",
-					null, null, "ON_ERROR_CONTINUE", null,
+					null, null, null, "ON_ERROR_CONTINUE", null,
 					JSONUtil.putAll(
 						JSONUtil.put(
 							"externalReferenceCode",
@@ -1922,6 +1954,56 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 			fragmentSet.getExternalReferenceCode());
 	}
 
+	private void _testGetSiteFragmentMarketplace() throws Exception {
+		Fragment fragment = _randomFragment(true, false);
+
+		fragment.setMarketplace(true);
+
+		Fragment postFragment = _postSiteFragmentSetFragment(fragment);
+
+		Fragment getFragment = fragmentResource.getSiteFragment(
+			testGroup.getExternalReferenceCode(),
+			postFragment.getExternalReferenceCode());
+
+		for (FragmentVersion fragmentVersion :
+				getFragment.getFragmentVersions()) {
+
+			Assert.assertNull(fragmentVersion.getCss());
+			Assert.assertNull(fragmentVersion.getHtml());
+			Assert.assertNull(fragmentVersion.getJs());
+		}
+
+		try (SafeCloseable safeCloseable =
+				_setExportImportThreadLocalWithSafeCloseable(
+					"_layoutStagingInProcess", true)) {
+
+			getFragment = fragmentResource.getSiteFragment(
+				testGroup.getExternalReferenceCode(),
+				postFragment.getExternalReferenceCode());
+		}
+
+		FragmentVersion[] fragmentVersions = fragment.getFragmentVersions();
+
+		for (FragmentVersion fragmentVersion : fragmentVersions) {
+			FragmentVersion getFragmentVersion = _getFragmentVersion(
+				getFragment, fragmentVersion.getStatus());
+
+			Assert.assertEquals(
+				fragmentVersion.getCss(), getFragmentVersion.getCss());
+			Assert.assertEquals(
+				fragmentVersion.getHtml(), getFragmentVersion.getHtml());
+			Assert.assertEquals(
+				fragmentVersion.getJs(), getFragmentVersion.getJs());
+		}
+
+		FragmentVersion[] getFragmentVersions =
+			getFragment.getFragmentVersions();
+
+		Assert.assertEquals(
+			Arrays.toString(getFragmentVersions), fragmentVersions.length,
+			getFragmentVersions.length);
+	}
+
 	private void _testGetSiteFragmentSetFragmentsPageWithNonexistentFragmentSet()
 		throws Exception {
 
@@ -1937,6 +2019,51 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 
 			Assert.assertEquals("NOT_FOUND", problem.getStatus());
 		}
+	}
+
+	private void _testGetSiteFragmentSetFragmentsPageWithStagingPublication()
+		throws Exception {
+
+		FragmentCollection fragmentCollection = _addFragmentCollection();
+
+		Fragment approvedAndDraftFragment = _postSiteFragmentSetFragment(
+			_randomFragment(true, true, fragmentCollection),
+			fragmentCollection.getExternalReferenceCode());
+		Fragment approvedFragment = _postSiteFragmentSetFragment(
+			_randomFragment(true, false, fragmentCollection),
+			fragmentCollection.getExternalReferenceCode());
+
+		_postSiteFragmentSetFragment(
+			_randomFragment(false, true, fragmentCollection),
+			fragmentCollection.getExternalReferenceCode());
+
+		Page<Fragment> fragmentsPage = null;
+
+		try (SafeCloseable safeCloseable =
+				_setExportImportThreadLocalWithSafeCloseable(
+					"_layoutStagingInProcess", true)) {
+
+			fragmentsPage = fragmentResource.getSiteFragmentSetFragmentsPage(
+				testGroup.getExternalReferenceCode(),
+				fragmentCollection.getExternalReferenceCode(),
+				Pagination.of(1, 10));
+		}
+
+		FragmentVersion[] fragmentVersions =
+			approvedAndDraftFragment.getFragmentVersions();
+
+		approvedAndDraftFragment.setFragmentVersions(
+			ArrayUtil.filter(
+				fragmentVersions,
+				fragmentVersion ->
+					fragmentVersion.getStatus() ==
+						FragmentVersion.Status.APPROVED));
+
+		List<Fragment> items = (List<Fragment>)fragmentsPage.getItems();
+
+		assertContains(approvedAndDraftFragment, items);
+		assertContains(approvedFragment, items);
+		Assert.assertEquals(items.toString(), 2, items.size());
 	}
 
 	private void _testGetSiteFragmentSetFragmentsPageWithStatus()
@@ -2154,6 +2281,25 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 		throws Exception {
 
 		_testPostFragmentApproved(true, true, postFragmentUnsafeFunction);
+	}
+
+	private void _testPostFragmentApprovedHTMLInvalidProblemException(
+			String html,
+			UnsafeFunction<Fragment, Fragment, Exception>
+				postFragmentUnsafeFunction)
+		throws Exception {
+
+		Fragment fragment = _randomFragment(true, false);
+
+		ApprovedFragmentVersion approvedFragmentVersion =
+			(ApprovedFragmentVersion)_getFragmentVersion(
+				fragment, FragmentVersion.Status.APPROVED);
+
+		approvedFragmentVersion.setHtml(html);
+
+		_assertProblemException(
+			"fragment-html-is-invalid",
+			() -> postFragmentUnsafeFunction.apply(fragment));
 	}
 
 	private void _testPostFragmentDraft(
@@ -2427,16 +2573,10 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 	private void _testPostSiteFragmentApprovedHTMLInvalidProblemException()
 		throws Exception {
 
-		Fragment fragment = _randomFragment(true, false);
-
-		ApprovedFragmentVersion approvedFragmentVersion =
-			(ApprovedFragmentVersion)_getFragmentVersion(
-				fragment, FragmentVersion.Status.APPROVED);
-
-		approvedFragmentVersion.setHtml(_getHTMLWithDuplicateEditableIds());
-
-		_assertProblemException(
-			"fragment-html-is-invalid", () -> _postSiteFragment(fragment));
+		_testPostFragmentApprovedHTMLInvalidProblemException(
+			_getHTMLWithDuplicateEditableIds(), this::_postSiteFragment);
+		_testPostFragmentApprovedHTMLInvalidProblemException(
+			_getHTMLWithInvalidFreeMarker(), this::_postSiteFragment);
 	}
 
 	private void _testPostSiteFragmentBatch() throws Exception {
@@ -2857,6 +2997,17 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 		_testPostFragmentApprovedAndDraft(this::_postSiteFragmentSetFragment);
 	}
 
+	private void _testPostSiteFragmentSetFragmentApprovedHTMLInvalidProblemException()
+		throws Exception {
+
+		_testPostFragmentApprovedHTMLInvalidProblemException(
+			_getHTMLWithDuplicateEditableIds(),
+			this::_postSiteFragmentSetFragment);
+		_testPostFragmentApprovedHTMLInvalidProblemException(
+			_getHTMLWithInvalidFreeMarker(),
+			this::_postSiteFragmentSetFragment);
+	}
+
 	private void _testPostSiteFragmentSetFragmentDraft() throws Exception {
 		_testPostFragmentDraft(this::_postSiteFragmentSetFragment);
 	}
@@ -3023,6 +3174,25 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 
 		_postSiteFragmentAndAssertThumbnailURLReference(
 			_thumbnail1Bytes, externalReferenceCode, thumbnailURLReference);
+	}
+
+	private void _testPostSiteFragmentThumbnailURLReferenceExternalReferenceCodeDifferentRepositoryProblemException()
+		throws Exception {
+
+		Repository repository = _portletFileRepository.addPortletRepository(
+			testGroup.getGroupId(), RandomTestUtil.randomString(),
+			ServiceContextTestUtil.getServiceContext(
+				testGroup, TestPropsValues.getUserId()));
+
+		FileEntry fileEntry = _portletFileRepository.addPortletFileEntry(
+			testGroup.getGroupId(), TestPropsValues.getUserId(), null, 0,
+			RandomTestUtil.randomString(), repository.getDlFolderId(),
+			_thumbnail1Bytes, RandomTestUtil.randomString() + ".png",
+			ContentTypes.IMAGE_PNG, false);
+
+		_testPostFragmentThumbnailURLReferenceProblemException(
+			"Fragment thumbnail is invalid.",
+			fileEntry.getExternalReferenceCode(), null);
 	}
 
 	private void _testPostSiteFragmentThumbnailURLReferenceExternalReferenceCodeEmptyAndFileBase64()
@@ -3629,6 +3799,16 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 	private void _testPutSiteFragmentUpdateApprovedHTMLInvalidProblemException()
 		throws Exception {
 
+		_testPutSiteFragmentUpdateApprovedHTMLInvalidProblemException(
+			_getHTMLWithDuplicateEditableIds());
+		_testPutSiteFragmentUpdateApprovedHTMLInvalidProblemException(
+			_getHTMLWithInvalidFreeMarker());
+	}
+
+	private void _testPutSiteFragmentUpdateApprovedHTMLInvalidProblemException(
+			String html)
+		throws Exception {
+
 		Fragment postFragment = _postSiteFragmentSetFragment(
 			_randomFragment(true, false));
 
@@ -3640,7 +3820,7 @@ public class FragmentResourceTest extends BaseFragmentResourceTestCase {
 			(ApprovedFragmentVersion)_getFragmentVersion(
 				fragment, FragmentVersion.Status.APPROVED);
 
-		approvedFragmentVersion.setHtml(_getHTMLWithDuplicateEditableIds());
+		approvedFragmentVersion.setHtml(html);
 
 		_testPutSiteFragmentProblemException(
 			postFragment.getExternalReferenceCode(), fragment,

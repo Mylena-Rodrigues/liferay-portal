@@ -684,7 +684,7 @@ public abstract class BaseSectionDisplayContextTestCase
 			depotEntries.toString(), originalDepotEntriesSize + 1,
 			depotEntries.size());
 
-		DepotEntry depotEntry = depotEntries.get(depotEntries.size() - 1);
+		DepotEntry depotEntry = depotEntries.getLast();
 
 		Group depotGroup = groupLocalService.fetchGroup(
 			depotEntry.getGroupId());
@@ -815,11 +815,12 @@ public abstract class BaseSectionDisplayContextTestCase
 		return StringBundler.concat(
 			"emptySearch=true&filter=",
 			appendStatus(appendGroupIds(getFilterString())),
-			"&nestedFields=embedded,embeddedTaxonomyCategory,",
+			"&nestedFields=embedded,embedded.images,embeddedTaxonomyCategory,",
 			"file.metadata,file.previewURL,file.thumbnailURL,",
 			"modifiedBy,numberOfObjectEntries,numberOfObjectEntryFolders,",
 			"systemProperties.collaboratorBrief,",
-			"systemProperties.objectDefinitionBrief&sort=dateModified:desc");
+			"systemProperties.objectDefinitionBrief&nestedFieldsDepth=2&",
+			"sort=dateModified:desc");
 	}
 
 	protected List<FDSActionDropdownItem> getBulkActionDropdownItems()

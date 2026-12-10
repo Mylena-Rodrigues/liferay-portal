@@ -8,12 +8,8 @@ package com.liferay.osb.faro.web.internal.fragment.renderer;
 import com.liferay.fragment.renderer.FragmentRenderer;
 import com.liferay.frontend.taglib.clay.servlet.taglib.util.NavigationItemList;
 import com.liferay.osb.faro.web.internal.display.context.SitesNavigationDisplayContext;
-import com.liferay.portal.kernel.util.HashMapBuilder;
-import com.liferay.portal.kernel.util.ParamUtil;
 
 import jakarta.servlet.http.HttpServletRequest;
-
-import java.util.Map;
 
 import org.osgi.service.component.annotations.Component;
 
@@ -30,8 +26,8 @@ public class FaroPagesSectionFragmentRenderer
 	}
 
 	@Override
-	protected String getModule() {
-		return "{Pages} from osb-faro-web/sites";
+	protected String getModule(HttpServletRequest httpServletRequest) {
+		return "{Pages} from osb-faro-web";
 	}
 
 	@Override
@@ -43,17 +39,6 @@ public class FaroPagesSectionFragmentRenderer
 			new SitesNavigationDisplayContext(httpServletRequest);
 
 		return sitesNavigationDisplayContext.getNavigationItems();
-	}
-
-	@Override
-	protected Map<String, String> getParams(
-		HttpServletRequest httpServletRequest) {
-
-		return HashMapBuilder.putAll(
-			super.getParams(httpServletRequest)
-		).put(
-			"useDB", ParamUtil.getString(httpServletRequest, "useDB")
-		).build();
 	}
 
 }

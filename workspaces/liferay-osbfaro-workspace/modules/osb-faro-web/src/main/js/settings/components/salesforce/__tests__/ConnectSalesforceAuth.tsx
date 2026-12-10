@@ -8,9 +8,7 @@ import React from 'react';
 import {DataSource} from 'shared/util/records';
 import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {Map} from 'immutable';
-import {MemoryRouter} from 'react-router-dom';
-
-jest.unmock('react-dom');
+import {WorkspacePage} from 'test/mock-page-context';
 
 describe('ConnectSalesforceAuth', () => {
 	afterEach(() => {
@@ -21,9 +19,8 @@ describe('ConnectSalesforceAuth', () => {
 		const openSpy = jest.spyOn(window, 'open').mockReturnValue(null);
 
 		render(
-			<MemoryRouter>
+			<WorkspacePage>
 				<ConnectSalesforceAuth
-					addAlert={jest.fn()}
 					dataSource={
 						new DataSource({
 							credentials: Map({
@@ -35,7 +32,7 @@ describe('ConnectSalesforceAuth', () => {
 					}
 					onSubmit={jest.fn()}
 				/>
-			</MemoryRouter>
+			</WorkspacePage>
 		);
 
 		fireEvent.click(screen.getByRole('button', {name: 'Connect'}));

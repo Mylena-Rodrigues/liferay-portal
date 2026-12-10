@@ -75,7 +75,6 @@ import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.kernel.workflow.WorkflowConstants;
 import com.liferay.portal.kernel.zip.ZipWriter;
-import com.liferay.portal.kernel.zip.ZipWriterFactory;
 import com.liferay.portal.test.rule.FeatureFlag;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
@@ -219,9 +218,6 @@ public class MasterLayoutsImporterTest {
 		List<String> childrenItemIds =
 			mainLayoutStructureItem.getChildrenItemIds();
 
-		Assert.assertEquals(
-			childrenItemIds.toString(), 2, childrenItemIds.size());
-
 		FragmentStyledLayoutStructureItem fragmentStyledLayoutStructureItem =
 			(FragmentStyledLayoutStructureItem)
 				layoutStructure.getLayoutStructureItem(childrenItemIds.get(0));
@@ -240,6 +236,9 @@ public class MasterLayoutsImporterTest {
 
 		Assert.assertEquals(
 			"h1", freeMarkerJSONObject.getString("headingLevel"));
+
+		Assert.assertEquals(
+			childrenItemIds.toString(), 2, childrenItemIds.size());
 	}
 
 	@Test
@@ -498,9 +497,6 @@ public class MasterLayoutsImporterTest {
 		List<String> childrenItemIds =
 			mainLayoutStructureItem.getChildrenItemIds();
 
-		Assert.assertEquals(
-			childrenItemIds.toString(), 3, childrenItemIds.size());
-
 		LayoutStructureItem dropZoneLayoutStructureItem =
 			layoutStructure.getLayoutStructureItem(childrenItemIds.get(0));
 
@@ -551,6 +547,9 @@ public class MasterLayoutsImporterTest {
 
 		Assert.assertEquals(
 			"BASIC_COMPONENT-heading", fragmentEntryLink.getRendererKey());
+
+		Assert.assertEquals(
+			childrenItemIds.toString(), 3, childrenItemIds.size());
 	}
 
 	@Test
@@ -628,10 +627,6 @@ public class MasterLayoutsImporterTest {
 		List<LayoutsImporterResultEntry> layoutsImporterResultEntries =
 			_getLayoutsImporterResultEntries("master-page-invalid-value");
 
-		Assert.assertEquals(
-			layoutsImporterResultEntries.toString(), 1,
-			layoutsImporterResultEntries.size());
-
 		LayoutsImporterResultEntry layoutsImporterResultEntry =
 			layoutsImporterResultEntries.get(0);
 
@@ -640,6 +635,10 @@ public class MasterLayoutsImporterTest {
 				"page definition is invalid.",
 			layoutsImporterResultEntry.getErrorMessage(
 				LocaleUtil.getSiteDefault()));
+
+		Assert.assertEquals(
+			layoutsImporterResultEntries.toString(), 1,
+			layoutsImporterResultEntries.size());
 	}
 
 	private DepotEntry _addConnectedDesignLibraryDepotEntry() throws Exception {
@@ -718,7 +717,7 @@ public class MasterLayoutsImporterTest {
 	}
 
 	private File _generateZipFile(String testCaseName) throws Exception {
-		ZipWriter zipWriter = _zipWriterFactory.getZipWriter();
+		ZipWriter zipWriter = new ZipWriter();
 
 		Enumeration<URL> enumeration = _bundle.findEntries(
 			StringBundler.concat(
@@ -861,9 +860,6 @@ public class MasterLayoutsImporterTest {
 		List<String> childrenItemIds =
 			mainLayoutStructureItem.getChildrenItemIds();
 
-		Assert.assertEquals(
-			childrenItemIds.toString(), 1, childrenItemIds.size());
-
 		String childItemId = childrenItemIds.get(0);
 
 		LayoutStructureItem layoutStructureItem =
@@ -886,6 +882,9 @@ public class MasterLayoutsImporterTest {
 		Assert.assertEquals(
 			expectedIsAllowNewFragments,
 			dropZoneLayoutStructureItem.isAllowNewFragmentEntries());
+
+		Assert.assertEquals(
+			childrenItemIds.toString(), 1, childrenItemIds.size());
 	}
 
 	private static final String _BASE_PATH =
@@ -950,9 +949,6 @@ public class MasterLayoutsImporterTest {
 	private ServiceRegistration<FragmentCollectionContributor>
 		_serviceRegistration;
 	private User _user;
-
-	@Inject
-	private ZipWriterFactory _zipWriterFactory;
 
 	private static class TestMasterPageFragmentCollectionContributor
 		implements FragmentCollectionContributor {
